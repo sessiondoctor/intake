@@ -10,6 +10,7 @@
 		"lint": "tsc --noEmit"
 	},
 	"dependencies": {
+		"node-html-parser": "^9.0.7",
 		"react": "^19.0.1",
 		"react-dom": "^19.0.1"
 	},
