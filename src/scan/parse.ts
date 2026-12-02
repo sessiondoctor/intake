@@ -21,7 +21,12 @@ const MAX_FORMS = 20;
 const MAX_FIELDS = 30;
 const MAX_FOUND = 20;
 const MAX_TEXT = 300;
+const MAX_STYLE = 2000;
+const MAX_FORM_NODES = 5000;
+const MAX_TEXT_SCAN = 2000;
 const MAX_DEPTH = 400;
+const MAX_TAGS = 50000;
+const MAX_WORK = 2_000_000;
 
 const NEVER_VISIBLE = new Set(["head", "script", "style", "noscript", "template", "iframe", "object", "embed", "svg", "title", "meta", "link"]);
 const NOT_A_FIELD = new Set(["hidden", "submit", "button", "reset", "image"]);
@@ -59,6 +64,7 @@ const hiddenSelf = (el: HTMLElement): boolean => {
 	if ((a["aria-hidden"] ?? "").toLowerCase() === "true") return true;
 	if (tag === "input" && (a.type ?? "").toLowerCase() === "hidden") return true;
 	const style = a.style ?? "";
+	if (style.length > MAX_STYLE) return true; // fail closed; also keeps the style patterns off huge input
 	return style !== "" && (HIDING_STYLE.some((re) => re.test(style)) || zeroBox(style));
 };
 
@@ -77,7 +83,13 @@ function* visible(root: HTMLElement): Generator<Node> {
 
 const textOf = (el: HTMLElement): string => {
 	const parts: string[] = [];
-	for (const n of visible(el)) if (!isElement(n)) parts.push(n.text);
+	let length = 0;
+	for (const n of visible(el)) {
+		if (isElement(n)) continue;
+		parts.push(n.text.slice(0, MAX_TEXT_SCAN));
+		length += parts[parts.length - 1].length;
+		if (length >= MAX_TEXT_SCAN) break;
+	}
 	return clean(parts.join(" "));
 };
 
@@ -101,17 +113,40 @@ const safeDecode = (s: string): string => {
 	}
 };
 
-const VOID_OR_IMPLIED = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr", "p", "li", "td", "th", "tr", "dt", "dd", "option", "thead", "tbody", "tfoot"]);
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 
-// The parser is quadratic on very deep nesting, so markup deeper than MAX_DEPTH is cut off before parsing. Linear scan.
-export const limitDepth = (html: string, max = MAX_DEPTH): string => {
-	const tag = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)[^>]*>/g;
-	let depth = 0;
-	for (let m = tag.exec(html); m !== null; m = tag.exec(html)) {
-		const name = m[2].toLowerCase();
-		if (VOID_OR_IMPLIED.has(name) || m[0].endsWith("/>")) continue;
-		depth = m[1] === "/" ? Math.max(0, depth - 1) : depth + 1;
-		if (depth > max) return html.slice(0, m.index);
+const TAG_NAME = /[a-zA-Z][a-zA-Z0-9-]*/y;
+
+// The parser is quadratic on deep nesting and runs synchronously, so markup is cut before parsing when it nests deeper
+// than maxDepth, holds more than maxTags tags, or costs more than maxWork (tags times depth). A stack of open names is kept; a closer pops back to its match and is
+// ignored when nothing matching is open. Implied end tags (p, li, td) are counted as open, never assumed closed.
+// Every "<name" counts, even inside what a parser may read as an attribute (over-counting is safe). The next ">" is cached, so the work is linear.
+export const limitDepth = (html: string, maxDepth = MAX_DEPTH, maxTags = MAX_TAGS, maxWork = MAX_WORK): string => {
+	const open: string[] = [];
+	let tags = 0;
+	let work = 0;
+	let at = html.indexOf("<");
+	let gt = -1;
+	while (at >= 0) {
+		const closing = html[at + 1] === "/";
+		TAG_NAME.lastIndex = at + (closing ? 2 : 1);
+		const m = TAG_NAME.exec(html);
+		if (gt < at) gt = html.indexOf(">", at);
+		if (gt < 0) break;
+		if (m) {
+			tags++;
+			work += open.length + 1; // the parser slows with tags times depth
+			if (tags > maxTags || work > maxWork) return html.slice(0, at);
+			const name = m[0].toLowerCase();
+			if (closing) {
+				const i = open.lastIndexOf(name);
+				if (i >= 0) open.length = i;
+			} else if (!VOID.has(name) && html[gt - 1] !== "/") {
+				open.push(name);
+				if (open.length > maxDepth) return html.slice(0, at);
+			}
+		}
+		at = html.indexOf("<", at + 1);
 	}
 	return html;
 };
@@ -119,7 +154,24 @@ export const limitDepth = (html: string, max = MAX_DEPTH): string => {
 const unique = <T>(items: T[], max: number): T[] => [...new Set(items)].slice(0, max);
 
 const PHONE = /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)\s?|\d{2,4}[\s.-])\d{3,4}[\s.-]\d{3,4}/g;
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+const LOCAL_CHAR = /[A-Za-z0-9._%+-]/;
+const DOMAIN_CHAR = /[A-Za-z0-9.-]/;
+
+// Walks out from each "@" with fixed limits, so hostile text cannot make it slow (a regex over the whole text could).
+export const findEmails = (text: string): string[] => {
+	const out: string[] = [];
+	for (let at = text.indexOf("@"); at >= 0 && out.length < MAX_FOUND * 4; at = text.indexOf("@", at + 1)) {
+		let from = at;
+		while (from > 0 && at - from < 64 && LOCAL_CHAR.test(text[from - 1])) from--;
+		let to = at + 1;
+		while (to < text.length && to - at < 254 && DOMAIN_CHAR.test(text[to])) to++;
+		const domain = text.slice(at + 1, to).replace(/[.-]+$/, "");
+		const labels = domain.split(".");
+		const valid = labels.length >= 2 && labels.every((l) => l !== "" && !l.startsWith("-") && !l.endsWith("-")) && /^[A-Za-z]{2,}$/.test(labels[labels.length - 1]);
+		if (from < at && valid) out.push(text.slice(from, at) + "@" + domain);
+	}
+	return out;
+};
 const PRICE = /[$€£¥]\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?/g;
 
 const TEL_VALUE = /^\+?[\d\s().-]{6,}$/;
@@ -171,10 +223,16 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 			const t = textOf(n);
 			if (t !== "") headings.push(cut(t, 200));
 		} else if (tag === "form" && forms.length < MAX_FORMS) {
-			const fields = [...visible(n)].filter(isElement).filter((e) => ["input", "select", "textarea"].includes(e.rawTagName.toLowerCase()) && !NOT_A_FIELD.has((e.getAttribute("type") ?? "").toLowerCase()));
-			const names = fields.map((e) => cut(clean(e.getAttribute("name") ?? ""), 60)).filter((s) => s !== "");
+			const names = new Set<string>();
+			let seenNodes = 0;
+			for (const e of visible(n)) {
+				if (++seenNodes > MAX_FORM_NODES || names.size >= MAX_FIELDS) break;
+				if (!isElement(e) || !["input", "select", "textarea"].includes(e.rawTagName.toLowerCase()) || NOT_A_FIELD.has((e.getAttribute("type") ?? "").toLowerCase())) continue;
+				const name = cut(clean(e.getAttribute("name") ?? ""), 60);
+				if (name !== "") names.add(name);
+			}
 			const method = (n.getAttribute("method") ?? "get").trim().toLowerCase() === "post" ? "post" : "get";
-			forms.push({ action: resolve(n.getAttribute("action") ?? "", baseUrl) ?? "", method, fields: unique(names, MAX_FIELDS) });
+			forms.push({ action: resolve(n.getAttribute("action") ?? "", baseUrl) ?? "", method, fields: [...names] });
 		} else if (tag === "header" && headerText === "") headerText = cut(textOf(n));
 		else if (tag === "footer" && footerText === "") footerText = cut(textOf(n));
 	}
@@ -189,7 +247,7 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 		links,
 		forms,
 		phones,
-		emails: unique([...found(EMAIL, text), ...mailLinks.filter((m) => new RegExp(`^${EMAIL.source}$`).test(m))], MAX_FOUND),
+		emails: unique([...findEmails(text), ...mailLinks.flatMap(findEmails)], MAX_FOUND),
 		prices: found(PRICE, withoutPhones),
 		stackHints: hintsOf(root),
 		headerText,

@@ -30,3 +30,9 @@ Inside contractor.ts, not shared: 4 conditional rule inclusions in compileRules,
 
 ## Not measured
 No browser check was done. Time to review wording with the owner is not included.
+
+## Site scan limits and known risks (task 3, extended in task 6)
+- Limits: 11 pages (home plus 10 same-site links), 1 MiB per page (reading stops at the cap, page marked truncated), 3 redirects, 8 s per request, 20 s total, http and https only, ports 80 and 443 only, no URL credentials, user agent HoodwinkSiteScan/0.1, robots.txt honored for extra pages.
+- Parse guard (limitDepth in src/scan/parse.ts): markup is cut before parsing when it nests deeper than 400 open tags, holds more than 50,000 tags, or tags times depth passes 2,000,000. The parser is quadratic on deep nesting and runs synchronously, so request timeouts cannot interrupt it. A stack of open names is kept; stray closers are ignored; p, li, td and similar are counted as open (never assumed closed), so a page with more than 400 unclosed li or p in one run is cut.
+- Other parse guards: email search walks out from each at-sign with fixed limits (no whole-text regex), inline styles over 2000 characters count as hidden, text collected per element is capped.
+- Known residual risk: DNS rebinding between the address check and the connection is not fully closed. Acceptable for local use only.

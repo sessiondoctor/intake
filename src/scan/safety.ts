@@ -1,5 +1,7 @@
 import { lookup } from "node:dns/promises";
 
+export class BlockedAddressError extends Error {}
+
 export type UrlCheck = { ok: true; url: URL } | { ok: false; reason: string };
 
 const MAX_URL_LENGTH = 2048;
@@ -105,6 +107,6 @@ export const assertResolvedSafe = async (host: string, allowLoopback: boolean): 
 	const found = await lookup(name, { all: true });
 	if (found.length === 0) throw new Error("host did not resolve");
 	for (const { address } of found) {
-		if (isBlockedAddress(address) && !(allowLoopback && isLoopback(address))) throw new Error("host resolves to a blocked address");
+		if (isBlockedAddress(address) && !(allowLoopback && isLoopback(address))) throw new BlockedAddressError("host resolves to a blocked address");
 	}
 };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { assertResolvedSafe, checkUrl, isBlockedAddress } from "./safety";
+import { BlockedAddressError, assertResolvedSafe, checkUrl, isBlockedAddress } from "./safety";
 
 describe("isBlockedAddress", () => {
 	test("isBlockedAddress covers every blocked range", () => {
@@ -122,7 +122,7 @@ describe("checkUrl", () => {
 
 describe("assertResolvedSafe", () => {
 	test("assertResolvedSafe refuses localhost unless allowLoopback", async () => {
-		await expect(assertResolvedSafe("localhost", false)).rejects.toThrow();
+		await expect(assertResolvedSafe("localhost", false)).rejects.toBeInstanceOf(BlockedAddressError);
 		await expect(assertResolvedSafe("localhost", true)).resolves.toBeUndefined();
 	});
 
