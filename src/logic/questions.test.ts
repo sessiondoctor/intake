@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { QUESTIONS } from "./questions";
+import { restaurant } from "../packs/restaurant";
+
+const QUESTIONS = restaurant.questions;
 
 const REQUIRED_IDS = [
 	"business_name",

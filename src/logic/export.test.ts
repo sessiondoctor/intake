@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { EARLY_ACCESS } from "../copy";
+import { restaurant } from "../packs/restaurant";
 import { toMarkdown } from "./export";
-import { buildProfile } from "./profile";
-import { compileRules, setStatus } from "./rules";
+import { setStatus } from "./rules";
 
+const { buildProfile, compileRules } = restaurant;
 const answers = { business_name: "Joe's *Best* [Diner] #1", kind: "cafe", weekly_tasks: ["reviews"], holiday_hours: "approve" };
 
 describe("toMarkdown", () => {

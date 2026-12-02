@@ -1,11 +1,12 @@
-import { EARLY_ACCESS, VALUE_LINE } from "../copy";
+import { EARLY_ACCESS } from "../copy";
+import type { Pack } from "../packs/types";
 
-type Props = { onStart: () => void; hasSaved: boolean };
+type Props = { pack: Pack; onStart: () => void; hasSaved: boolean };
 
-export const Landing = ({ onStart, hasSaved }: Props) => (
+export const Landing = ({ pack, onStart, hasSaved }: Props) => (
 	<section className="card">
-		<h1>Write down how your kitchen should run</h1>
-		<p>{VALUE_LINE}</p>
+		<h1>{pack.headline}</h1>
+		<p>{pack.valueLine}</p>
 		<p className="notice" role="note">
 			{EARLY_ACCESS}
 		</p>

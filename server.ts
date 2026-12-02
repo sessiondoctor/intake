@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import { isEventType, isValidEmail } from "./src/logic/events";
+import { DEFAULT_PACK_ID, isPackId } from "./src/packs";
 
 export const MAX_BODY_BYTES = 20 * 1024;
 
@@ -11,6 +12,12 @@ class HttpError extends Error {
 		super(message);
 	}
 }
+
+const packOf = (v: unknown): string => {
+	if (v === undefined) return DEFAULT_PACK_ID;
+	if (!isPackId(v)) throw new HttpError(400, "unknown pack");
+	return v;
+};
 
 const json = (status: number, body: unknown): Response => Response.json(body, { status });
 
@@ -67,7 +74,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	const onEvent = async (req: Request): Promise<Response> => {
 		const b = await readJson(req);
 		if (!isEventType(b.type) || typeof b.session !== "string" || b.session.length === 0 || b.session.length > 100) throw new HttpError(400, "invalid event");
-		append("events.jsonl", { type: b.type, at: typeof b.at === "number" ? b.at : Date.now(), session: b.session });
+		append("events.jsonl", { type: b.type, at: typeof b.at === "number" ? b.at : Date.now(), session: b.session, pack: packOf(b.pack) });
 		return new Response(null, { status: 204 });
 	};
 
@@ -77,10 +84,11 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 		if (!isValidEmail(b.email)) throw new HttpError(400, "a valid email is required");
 		const email = b.email.trim().toLowerCase();
 		const session = typeof b.session === "string" ? b.session.slice(0, 100) : "";
+		const pack = packOf(b.pack);
 		const key = `${session}|${email}`;
 		if (seen.has(key)) return json(200, { ok: true, duplicate: true });
 		seen.add(key);
-		append("submissions.jsonl", { email, consent: true, session, at: Date.now(), profile: b.profile ?? null, rules: b.rules ?? null });
+		append("submissions.jsonl", { email, consent: true, session, pack, at: Date.now(), profile: b.profile ?? null, rules: b.rules ?? null });
 		return json(200, { ok: true });
 	};
 

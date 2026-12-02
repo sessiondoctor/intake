@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { compileRules, countStatuses, setParam, setStatus } from "./rules";
+import { restaurant } from "../packs/restaurant";
+import { countStatuses, setParam, setStatus } from "./rules";
+
+const { compileRules } = restaurant;
 
 const find = (rules: ReturnType<typeof compileRules>, id: string) => rules.find((r) => r.id === id);
 
