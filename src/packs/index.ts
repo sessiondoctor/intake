@@ -1,7 +1,8 @@
+import { contractor } from "./contractor";
 import { restaurant } from "./restaurant";
 import type { Pack } from "./types";
 
-export const PACKS: Readonly<Record<string, Pack>> = { restaurant };
+export const PACKS: Readonly<Record<string, Pack>> = { restaurant, contractor };
 
 export const DEFAULT_PACK_ID = "restaurant";
 
