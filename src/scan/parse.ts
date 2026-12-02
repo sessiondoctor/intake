@@ -1,5 +1,4 @@
-import { HTMLElement, NodeType, parse } from "node-html-parser";
-import type { Node } from "node-html-parser";
+import { Parser } from "htmlparser2";
 
 export type PageFacts = {
 	url: string;
@@ -22,16 +21,19 @@ const MAX_FIELDS = 30;
 const MAX_FOUND = 20;
 const MAX_TEXT = 300;
 const MAX_STYLE = 2000;
-const MAX_FORM_NODES = 5000;
 const MAX_TEXT_SCAN = 2000;
-const MAX_DEPTH = 400;
-const MAX_TAGS = 50000;
-const MAX_WORK = 2_000_000;
+const MAX_COLLECTORS = 8;
+const MAX_URLS = 3000;
+const MAX_INLINE_SCRIPT = 8000;
+// Open elements the parser may hold at once. Beyond this the page is cut: the parser keeps its own stack of open
+// elements and is quadratic in its depth, and the closer search below is linear in it, so depth is the one cost to bound.
+export const MAX_DEPTH = 400;
 
 const NEVER_VISIBLE = new Set(["head", "script", "style", "noscript", "template", "iframe", "object", "embed", "svg", "title", "meta", "link"]);
 const NOT_A_FIELD = new Set(["hidden", "submit", "button", "reset", "image"]);
+const FIELD_TAGS = new Set(["input", "select", "textarea"]);
 
-// zero-width, bidi controls, soft hyphen, BOM, Unicode tag characters, and control characters
+// zero-width and bidi controls, soft hyphen, variation selectors, BOM, Unicode tag characters, and control characters
 const INVISIBLE = /[­͏؜ᅟᅠ឴឵᠋-᠎​-‏‪-‮⁠-⁯ㅤ︀-️﻿ﾠ]|\uDB40[\uDC00-\uDFFF]|[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
 
 const ZERO = String.raw`0(?:\.0*)?(?:px|em|rem|pt|%)?`;
@@ -54,43 +56,18 @@ const clean = (s: string): string => s.replace(INVISIBLE, "").replace(/\s+/g, " 
 
 const cut = (s: string, max = MAX_TEXT): string => (s.length > max ? s.slice(0, max) : s);
 
-const isElement = (n: Node): n is HTMLElement => n.nodeType === NodeType.ELEMENT_NODE;
+type Attribs = { [name: string]: string };
 
-const hiddenSelf = (el: HTMLElement): boolean => {
-	const tag = el.rawTagName?.toLowerCase() ?? "";
+const attr = (a: Attribs, name: string): string | undefined => (Object.hasOwn(a, name) ? a[name] : undefined);
+
+const hiddenSelf = (tag: string, a: Attribs): boolean => {
 	if (NEVER_VISIBLE.has(tag)) return true;
-	const a = el.attributes;
-	if (el.hasAttribute("hidden")) return true;
-	if ((a["aria-hidden"] ?? "").toLowerCase() === "true") return true;
-	if (tag === "input" && (a.type ?? "").toLowerCase() === "hidden") return true;
-	const style = a.style ?? "";
+	if (Object.hasOwn(a, "hidden")) return true;
+	if ((attr(a, "aria-hidden") ?? "").toLowerCase() === "true") return true;
+	if (tag === "input" && (attr(a, "type") ?? "").toLowerCase() === "hidden") return true;
+	const style = attr(a, "style") ?? "";
 	if (style.length > MAX_STYLE) return true; // fail closed; also keeps the style patterns off huge input
 	return style !== "" && (HIDING_STYLE.some((re) => re.test(style)) || zeroBox(style));
-};
-
-// Visible nodes in document order. Hidden subtrees are skipped whole. Iterative, so deep markup cannot overflow the stack.
-function* visible(root: HTMLElement): Generator<Node> {
-	const stack: Node[] = [...root.childNodes].reverse();
-	while (stack.length > 0) {
-		const n = stack.pop()!;
-		if (isElement(n)) {
-			if (hiddenSelf(n)) continue;
-			yield n;
-			for (let i = n.childNodes.length - 1; i >= 0; i--) stack.push(n.childNodes[i]);
-		} else if (n.nodeType === NodeType.TEXT_NODE) yield n;
-	}
-}
-
-const textOf = (el: HTMLElement): string => {
-	const parts: string[] = [];
-	let length = 0;
-	for (const n of visible(el)) {
-		if (isElement(n)) continue;
-		parts.push(n.text.slice(0, MAX_TEXT_SCAN));
-		length += parts[parts.length - 1].length;
-		if (length >= MAX_TEXT_SCAN) break;
-	}
-	return clean(parts.join(" "));
 };
 
 const resolve = (href: string | undefined, base: string): string | null => {
@@ -113,47 +90,11 @@ const safeDecode = (s: string): string => {
 	}
 };
 
-const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-
-const TAG_NAME = /[a-zA-Z][a-zA-Z0-9-]*/y;
-
-// The parser is quadratic on deep nesting and runs synchronously, so markup is cut before parsing when it nests deeper
-// than maxDepth, holds more than maxTags tags, or costs more than maxWork (tags times depth). A stack of open names is kept; a closer pops back to its match and is
-// ignored when nothing matching is open. Implied end tags (p, li, td) are counted as open, never assumed closed.
-// Every "<name" counts, even inside what a parser may read as an attribute (over-counting is safe). The next ">" is cached, so the work is linear.
-export const limitDepth = (html: string, maxDepth = MAX_DEPTH, maxTags = MAX_TAGS, maxWork = MAX_WORK): string => {
-	const open: string[] = [];
-	let tags = 0;
-	let work = 0;
-	let at = html.indexOf("<");
-	let gt = -1;
-	while (at >= 0) {
-		const closing = html[at + 1] === "/";
-		TAG_NAME.lastIndex = at + (closing ? 2 : 1);
-		const m = TAG_NAME.exec(html);
-		if (gt < at) gt = html.indexOf(">", at);
-		if (gt < 0) break;
-		if (m) {
-			tags++;
-			work += open.length + 1; // the parser slows with tags times depth
-			if (tags > maxTags || work > maxWork) return html.slice(0, at);
-			const name = m[0].toLowerCase();
-			if (closing) {
-				const i = open.lastIndexOf(name);
-				if (i >= 0) open.length = i;
-			} else if (!VOID.has(name) && html[gt - 1] !== "/") {
-				open.push(name);
-				if (open.length > maxDepth) return html.slice(0, at);
-			}
-		}
-		at = html.indexOf("<", at + 1);
-	}
-	return html;
-};
-
 const unique = <T>(items: T[], max: number): T[] => [...new Set(items)].slice(0, max);
 
 const PHONE = /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)\s?|\d{2,4}[\s.-])\d{3,4}[\s.-]\d{3,4}/g;
+const PRICE = /[$€£¥]\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?/g;
+const TEL_VALUE = /^\+?[\d\s().-]{6,}$/;
 const LOCAL_CHAR = /[A-Za-z0-9._%+-]/;
 const DOMAIN_CHAR = /[A-Za-z0-9.-]/;
 
@@ -172,18 +113,13 @@ export const findEmails = (text: string): string[] => {
 	}
 	return out;
 };
-const PRICE = /[$€£¥]\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?/g;
-
-const TEL_VALUE = /^\+?[\d\s().-]{6,}$/;
 
 const found = (re: RegExp, s: string): string[] => unique(s.match(re) ?? [], MAX_FOUND).map((m) => m.trim());
 
-const hintsOf = (root: HTMLElement): string[] => {
+const hintsOf = (generatorRaw: string, urls: string[], inline: string): string[] => {
 	const hints: string[] = [];
 	const add = (h: string) => hints.includes(h) || hints.push(h);
-	const urls = root.querySelectorAll("script[src], link[href], img[src], iframe[src], a[href]").map((e) => (e.getAttribute("src") ?? e.getAttribute("href") ?? "").toLowerCase());
-	const generator = clean(root.querySelector('meta[name="generator" i]')?.getAttribute("content") ?? "");
-	const inline = root.querySelectorAll("script:not([src])").map((s) => s.rawText.slice(0, 2000)).join(" ");
+	const generator = clean(generatorRaw);
 	if (/wordpress/i.test(generator) || urls.some((u) => u.includes("/wp-content/") || u.includes("/wp-includes/"))) add("wordpress");
 	if (urls.some((u) => u.includes("cdn.shopify.com")) || /\bShopify\.(theme|shop|routes)\b/.test(inline)) add("shopify");
 	if (/wix\.com/i.test(generator) || urls.some((u) => u.includes("wixstatic.com") || u.includes("parastorage.com"))) add("wix");
@@ -192,8 +128,19 @@ const hintsOf = (root: HTMLElement): string[] => {
 	return hints;
 };
 
+// A stack entry mirrors one open element of the parser. Text goes to the collectors that are open at that moment.
+type Entry = {
+	tag: string;
+	hidden: boolean;
+	collect?: { kind: "heading" | "link" | "header" | "footer"; parts: string[]; length: number; link?: { href: string; text: string } };
+	form?: { action: string; method: string; fields: string[] };
+	inlineScript?: boolean;
+};
+
 export const parsePage = (html: string, baseUrl: string): PageFacts => {
-	const root = parse(limitDepth(html), { comment: false });
+	const stack: Entry[] = [];
+	const collectors: NonNullable<Entry["collect"]>[] = [];
+	const openForms: NonNullable<Entry["form"]>[] = [];
 	const links: { href: string; text: string }[] = [];
 	const seen = new Set<string>();
 	const headings: string[] = [];
@@ -201,55 +148,129 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 	const body: string[] = [];
 	const mailLinks: string[] = [];
 	const telLinks: string[] = [];
+	const urls: string[] = [];
 	let headerText = "";
 	let footerText = "";
+	let titleText = "";
+	let generator = "";
+	let inline = "";
+	let pending = "";
+	let stopped = false;
+	let parser: Parser | undefined;
 
-	for (const n of visible(root)) {
-		if (!isElement(n)) {
-			body.push(n.text);
-			continue;
+	const flush = () => {
+		if (pending === "") return;
+		const t = pending;
+		pending = "";
+		const top = stack[stack.length - 1];
+		if (top?.tag === "title" && titleText === "" && !stack.some((e) => e.tag === "svg")) titleText = t;
+		if (top?.inlineScript && inline.length < MAX_INLINE_SCRIPT) inline += t.slice(0, MAX_INLINE_SCRIPT - inline.length) + " ";
+		if (top?.hidden) return;
+		body.push(t);
+		for (const c of collectors) {
+			if (c.length >= MAX_TEXT_SCAN) continue;
+			const piece = t.slice(0, MAX_TEXT_SCAN - c.length);
+			c.parts.push(piece);
+			c.length += piece.length;
 		}
-		const tag = n.rawTagName.toLowerCase();
+	};
+
+	const stop = () => {
+		stopped = true;
+		parser?.pause();
+	};
+
+	const finish = (e: Entry) => {
+		const c = e.collect;
+		if (c) {
+			collectors.splice(collectors.lastIndexOf(c), 1);
+			const t = clean(c.parts.join(" "));
+			if (c.kind === "link" && c.link) c.link.text = cut(t, 100);
+			else if (c.kind === "heading" && t !== "" && headings.length < MAX_HEADINGS) headings.push(cut(t, 200));
+			else if (c.kind === "header" && headerText === "") headerText = cut(t);
+			else if (c.kind === "footer" && footerText === "") footerText = cut(t);
+		}
+		if (e.form) openForms.splice(openForms.lastIndexOf(e.form), 1);
+	};
+
+	const open = (tag: string, a: Attribs, entry: Entry) => {
+		const raw = (attr(a, "href") ?? "").trim();
 		if (tag === "a") {
-			const raw = (n.getAttribute("href") ?? "").trim();
 			const scheme = /^(mailto|tel):(.*)$/i.exec(raw);
 			if (scheme) (scheme[1].toLowerCase() === "mailto" ? mailLinks : telLinks).push(clean(safeDecode(scheme[2].split("?")[0]).slice(0, 100)));
 			const href = links.length < MAX_LINKS && !raw.startsWith("#") ? resolve(raw, baseUrl) : null;
 			if (href && !seen.has(href)) {
 				seen.add(href);
-				links.push({ href, text: cut(textOf(n), 100) });
+				const link = { href, text: "" };
+				links.push(link);
+				if (collectors.length < MAX_COLLECTORS) collectors.push((entry.collect = { kind: "link", parts: [], length: 0, link }));
 			}
-		} else if (/^h[1-3]$/.test(tag) && headings.length < MAX_HEADINGS) {
-			const t = textOf(n);
-			if (t !== "") headings.push(cut(t, 200));
-		} else if (tag === "form" && forms.length < MAX_FORMS) {
-			const names = new Set<string>();
-			let seenNodes = 0;
-			for (const e of visible(n)) {
-				if (++seenNodes > MAX_FORM_NODES || names.size >= MAX_FIELDS) break;
-				if (!isElement(e) || !["input", "select", "textarea"].includes(e.rawTagName.toLowerCase()) || NOT_A_FIELD.has((e.getAttribute("type") ?? "").toLowerCase())) continue;
-				const name = cut(clean(e.getAttribute("name") ?? ""), 60);
-				if (name !== "") names.add(name);
+		} else if (/^h[1-3]$/.test(tag)) {
+			if (headings.length < MAX_HEADINGS && collectors.length < MAX_COLLECTORS) collectors.push((entry.collect = { kind: "heading", parts: [], length: 0 }));
+		} else if (tag === "form") {
+			if (forms.length < MAX_FORMS) {
+				const form = { action: resolve(attr(a, "action") ?? "", baseUrl) ?? "", method: (attr(a, "method") ?? "get").trim().toLowerCase() === "post" ? "post" : "get", fields: [] as string[] };
+				forms.push(form);
+				openForms.push((entry.form = form));
 			}
-			const method = (n.getAttribute("method") ?? "get").trim().toLowerCase() === "post" ? "post" : "get";
-			forms.push({ action: resolve(n.getAttribute("action") ?? "", baseUrl) ?? "", method, fields: [...names] });
-		} else if (tag === "header" && headerText === "") headerText = cut(textOf(n));
-		else if (tag === "footer" && footerText === "") footerText = cut(textOf(n));
-	}
+		} else if (tag === "header" || tag === "footer") {
+			if (collectors.length < MAX_COLLECTORS) collectors.push((entry.collect = { kind: tag, parts: [], length: 0 }));
+		} else if (FIELD_TAGS.has(tag)) {
+			const form = openForms[openForms.length - 1];
+			const name = cut(clean(attr(a, "name") ?? ""), 60);
+			if (form && name !== "" && form.fields.length < MAX_FIELDS && !form.fields.includes(name) && !NOT_A_FIELD.has((attr(a, "type") ?? "").toLowerCase())) form.fields.push(name);
+		}
+	};
+
+	const handler = {
+		onparserinit: (p: Parser) => {
+			parser = p;
+		},
+		ontext: (t: string) => {
+			if (!stopped) pending += t;
+		},
+		onopentag: (tag: string, a: Attribs) => {
+			if (stopped) return;
+			flush();
+			if (stack.length >= MAX_DEPTH) return stop();
+			const parentHidden = stack.length > 0 && stack[stack.length - 1].hidden;
+			const self = hiddenSelf(tag, a);
+			const entry: Entry = { tag, hidden: parentHidden || self };
+			// hints come from the markup itself, hidden or not
+			if (urls.length < MAX_URLS && (tag === "script" || tag === "link" || tag === "img" || tag === "iframe" || tag === "a")) urls.push((attr(a, "src") ?? attr(a, "href") ?? "").slice(0, 300).toLowerCase());
+			if (tag === "meta" && generator === "" && (attr(a, "name") ?? "").toLowerCase() === "generator") generator = (attr(a, "content") ?? "").slice(0, 300);
+			if (tag === "script" && attr(a, "src") === undefined) entry.inlineScript = true;
+			// an element counts only if it is visible itself and so are all of its ancestors; form fields count even when the field itself is a hidden type only if shown
+			if (!entry.hidden) open(tag, a, entry);
+			stack.push(entry);
+		},
+		onclosetag: () => {
+			if (stopped) return;
+			flush();
+			const e = stack.pop();
+			if (e) finish(e);
+		},
+	};
+
+	const p = new Parser(handler);
+	p.write(html);
+	if (!stopped) p.end();
+	flush();
+	while (stack.length > 0) finish(stack.pop()!);
 
 	const text = clean(body.join(" "));
 	const phones = unique([...found(PHONE, text), ...telLinks.filter((t) => TEL_VALUE.test(t))], MAX_FOUND);
-	const withoutPhones = phones.reduce((s, p) => s.split(p).join(" "), text);
+	const withoutPhones = phones.reduce((s, ph) => s.split(ph).join(" "), text);
 	return {
 		url: baseUrl,
-		title: cut(clean(root.querySelector("title")?.text ?? ""), 200),
+		title: cut(clean(titleText), 200),
 		headings,
 		links,
 		forms,
 		phones,
 		emails: unique([...findEmails(text), ...mailLinks.flatMap(findEmails)], MAX_FOUND),
 		prices: found(PRICE, withoutPhones),
-		stackHints: hintsOf(root),
+		stackHints: hintsOf(generator, urls, inline),
 		headerText,
 		footerText,
 	};

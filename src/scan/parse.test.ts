@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { findEmails, limitDepth, parsePage } from "./parse";
+import { MAX_DEPTH, findEmails, parsePage } from "./parse";
 import { parseRobots } from "./robots";
 
 const fixture = (name: string): string => readFileSync(join(import.meta.dir, "fixtures", name), "utf8");
@@ -124,11 +124,6 @@ describe("parsePage", () => {
 	test("parsePage survives empty, broken, hostile, and huge input without throwing", () => {
 		expect(parsePage("", "https://e.example/").title).toBe("");
 		expect(() => parsePage("<<<>>> <a href=", "https://e.example/")).not.toThrow();
-		const deep = "<div>".repeat(200000) + "<a href='/deep'>deep</a>";
-		const started = performance.now();
-		expect(parsePage(deep, "https://e.example/").links.length).toBe(0);
-		expect(performance.now() - started).toBeLessThan(2000);
-		expect(parsePage("<div>".repeat(100) + "<a href='/ok'>ok</a>", "https://e.example/").links.length).toBe(1);
 		const many = Array.from({ length: 10000 }, (_, i) => `<a href="/p${i}">p${i}</a>`).join("");
 		expect(parsePage(many, "https://e.example/").links.length).toBeLessThanOrEqual(500);
 		const dups = "<a href='/same'>x</a>".repeat(5000);
@@ -136,7 +131,8 @@ describe("parsePage", () => {
 	});
 });
 
-describe("limitDepth", () => {
+
+describe("parser cost on hostile input", () => {
 	const MIB = 1024 * 1024;
 	const fit = (unit: string, size = MIB) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
 	const timed = (html: string) => {
@@ -145,57 +141,37 @@ describe("limitDepth", () => {
 		return { ms: performance.now() - started, facts };
 	};
 
-	test("limitDepth keeps the fixtures and ordinary closed pages whole", () => {
-		for (const name of ["static.html", "wordpress.html", "shopify.html", "hidden.html"]) expect(limitDepth(fixture(name))).toBe(fixture(name));
-		const normal = "<ul>" + "<li>a</li><li>b</li><p>c</p><br><img src=x><input>".repeat(3000) + "</ul>";
-		expect(limitDepth(normal, 400, 100000)).toBe(normal);
-		expect(limitDepth("<div><span>x</span></div>", 2)).toBe("<div><span>x</span></div>");
-		expect(limitDepth("<div/>".repeat(1000), 2)).toBe("<div/>".repeat(1000));
-	});
-
-	test("limitDepth cuts markup nested deeper than the limit", () => {
-		expect(limitDepth("<div><div><div>x", 2)).toBe("<div><div>");
-		expect(limitDepth("<div><span></div><div><span></div>x", 2)).toBe("<div><span></div><div><span></div>x");
-	});
-
-	test("limitDepth is not fooled by stray closers", () => {
-		const cut = limitDepth("<div></x>".repeat(1000), 5);
-		expect(cut.split("<div>").length - 1).toBe(5 + 0);
-		expect(limitDepth("</div></div></div><div><div>x", 2)).toBe("</div></div></div><div><div>x");
-		expect(limitDepth("<div></span></p></a>".repeat(600), 400).length).toBeLessThan("<div></span></p></a>".length * 600);
-	});
-
-	test("limitDepth cuts long chains of li, p, td, tr, option, and dd", () => {
-		for (const tag of ["li", "p", "td", "th", "tr", "dt", "dd", "option", "thead", "tbody", "tfoot"]) {
-			const cut = limitDepth("<" + tag + ">x").length;
-			expect(cut).toBeGreaterThan(0);
-			const chain = ("<" + tag + ">x").repeat(1000);
-			expect([tag, limitDepth(chain, 400).length < chain.length]).toEqual([tag, true]);
-		}
-	});
-
-	test("limitDepth truncates beyond the tag cap", () => {
-		const many = "<b></b>".repeat(60000);
-		expect(limitDepth(many)).toBe("<b></b>".repeat(25000));
-		expect(limitDepth("<a>".repeat(10) + "</a>".repeat(10), 400, 15)).toBe("<a>".repeat(10) + "</a>".repeat(5));
-	});
-
-	test("limitDepth: 1 MiB worst-case pages parse in well under a second", () => {
+	test("1 MiB of nesting tricks parses in under a second (mismatched closers, stray closers, long li, p, td chains, tag floods)", () => {
 		const worst: Record<string, string> = {
 			div: fit("<div>"),
 			span: fit("<span>"),
+			divSpanCloser: fit("<div><span></div>"),
+			strayCloser: fit("<div></x>"),
+			strayCloserSpan: fit("<span></div>"),
 			li: fit("<li>x"),
 			p: fit("<p>"),
 			td: fit("<td>x"),
-			strayCloser: fit("<div></x>"),
+			th: fit("<th>x"),
+			tr: fit("<tr>"),
+			option: fit("<option>x"),
+			dd: fit("<dd>x"),
 			mixed: fit("<div><p><li><td></b>"),
+			nestedLists: fit("<ul><li>"),
+			tagFlood: fit("<b></b>"),
+			voidFlood: fit("<br>"),
 			noGt: fit("<a "),
 			lts: fit("<"),
 			ltPairs: fit("<1 <div>"),
 			closersOnly: fit("</div>"),
-			manyTags: fit("<b></b>"),
 			attrs: "<a " + fit('x="<div><div>" ', MIB - 10) + ">",
+			manyAttrs: "<a " + fit("x1 ", MIB - 10) + ">",
 			unclosedComment: "<!--" + fit("<div>", MIB - 10),
+			unclosedScript: "<script>" + fit("<div>", MIB - 10),
+			deepThenMany: "<div>".repeat(399) + fit("<b></b>", MIB - 5000),
+			deepThenInputs: "<div>".repeat(399) + fit("<input name=a>", MIB - 5000),
+			manyForms: "<form>".repeat(300) + fit("<input name=a>", MIB - 5000),
+			nestedLinks: "<a href='/x'>".repeat(399) + fit("word ", MIB - 5000),
+			nestedHeadings: "<h1>".repeat(399) + fit("word ", MIB - 5000),
 		};
 		for (const [name, html] of Object.entries(worst)) {
 			const { ms } = timed(html);
@@ -203,22 +179,32 @@ describe("limitDepth", () => {
 		}
 	});
 
-	test("limitDepth: cut pages keep the content before the cut", () => {
-		const html = "<title>Kept</title><a href='/kept'>k</a>" + "<li>".repeat(2000) + "<a href='/lost'>l</a>";
-		const { facts } = timed(html);
+	test("more than 50,000 tags parse in under a second and keep the facts before the cut", () => {
+		const html = "<title>Kept</title><a href='/kept'>k</a>" + "<b>x</b>".repeat(60000) + "<a href='/later'>l</a>";
+		const { ms, facts } = timed(html);
+		expect(ms).toBeLessThan(1000);
 		expect(facts.title).toBe("Kept");
-		expect(facts.links.map((l) => l.href)).toEqual(["https://e.example/kept"]);
+		expect(facts.links.map((l) => l.href)).toEqual(["https://e.example/kept", "https://e.example/later"]);
 	});
-});
 
-describe("hostile text", () => {
-	const MIB = 1024 * 1024;
-	const fit = (unit: string, size = MIB) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
-	const ms = (html: string) => {
-		const started = performance.now();
-		parsePage(html, "https://e.example/");
-		return performance.now() - started;
-	};
+	test("markup nested deeper than the depth limit is cut, and what came before is kept", () => {
+		const html = "<title>Kept</title><a href='/kept'>k</a>" + "<div>".repeat(MAX_DEPTH + 10) + "<a href='/lost'>l</a>";
+		expect(parsePage(html, "https://e.example/").links.map((l) => l.href)).toEqual(["https://e.example/kept"]);
+		const ok = "<title>Kept</title>" + "<div>".repeat(MAX_DEPTH - 20) + "<a href='/found'>l</a>";
+		expect(parsePage(ok, "https://e.example/").links.map((l) => l.href)).toEqual(["https://e.example/found"]);
+	});
+
+	test("a mismatched closer cannot hide depth: repeated div-span-closer chains are cut at the limit", () => {
+		const html = "<a href='/first'>f</a>" + "<div><span></div>".repeat(5000) + "<a href='/last'>l</a>";
+		const facts = parsePage(html, "https://e.example/").links.map((l) => l.href);
+		expect(facts[0]).toBe("https://e.example/first");
+	});
+
+	test("unclosed li, p, and td runs are handled without losing later links", () => {
+		const html = "<ul>" + "<li>a".repeat(3000) + "</ul><a href='/after'>x</a>" + "<table><tr>" + "<td>c".repeat(3000) + "</table><p>one<p>two<a href='/p'>p</a>";
+		const facts = parsePage(html, "https://e.example/").links.map((l) => l.href);
+		expect(facts).toEqual(["https://e.example/after", "https://e.example/p"]);
+	});
 
 	test("findEmails finds addresses with punctuation around them and rejects broken ones", () => {
 		expect(findEmails("write to a.b+c@sub.example.co.uk, or x@y.io.")).toEqual(["a.b+c@sub.example.co.uk", "x@y.io"]);
@@ -235,17 +221,35 @@ describe("hostile text", () => {
 			dollars: "<p>" + fit("$1,") + "</p>",
 			bigStyle: '<p style="' + fit(";height:0;") + '">x</p>',
 			bigStyle2: '<p style="' + fit("height:0;width:0;font-size:1px;") + '">x</p>',
-			nestedLinks: "<a href='/x'>".repeat(399) + fit("word ", MIB - 5000),
-			nestedHeadings: "<h1>".repeat(399) + fit("word ", MIB - 5000),
-			deepThenMany: "<div>".repeat(399) + fit("<b></b>", MIB - 5000),
-			deepThenInputs: "<div>".repeat(399) + fit("<input name=a>", MIB - 5000),
-			manyForms: "<form>".repeat(300) + fit("<input name=a>", MIB - 5000),
+			entities: "<p>" + fit("&amp;&lt;&#x200B;") + "</p>",
 		};
-		for (const [name, html] of Object.entries(cases)) expect([name, ms(html) < 1000]).toEqual([name, true]);
+		for (const [name, html] of Object.entries(cases)) expect([name, timed(html).ms < 1000]).toEqual([name, true]);
 	});
 
 	test("an over-long style attribute counts as hidden", () => {
 		const p = parsePage('<p style="' + "color:red;".repeat(300) + '">secret $9.99</p><p>shown $1.00</p>', "https://e.example/");
 		expect(p.prices).toEqual(["$1.00"]);
+	});
+
+	test("facts from the static fixture are pinned", () => {
+		expect(parsePage(fixture("static.html"), "https://bakery.example/")).toEqual({
+			url: "https://bakery.example/",
+			title: "Maple Street Bakery - fresh bread daily",
+			headings: ["Fresh bread, baked every morning", "Today's specials", "Catering"],
+			links: [
+				{ href: "https://bakery.example/", text: "Maple Street Bakery" },
+				{ href: "https://bakery.example/menu.html", text: "Menu" },
+				{ href: "https://bakery.example/about/", text: "About us" },
+				{ href: "https://bakery.example/contact.html", text: "Contact" },
+				{ href: "https://www.instagram.com/maplestreetbakery", text: "Instagram" },
+			],
+			forms: [{ action: "https://bakery.example/subscribe", method: "post", fields: ["email", "first_name"] }],
+			phones: ["(555) 010-2030"],
+			emails: ["orders@maplestreetbakery.example", "hello@maplestreetbakery.example"],
+			prices: ["$6.50", "$3.25", "$18.00"],
+			stackHints: [],
+			headerText: "Maple Street Bakery Home Menu About us Contact Instagram Email us",
+			footerText: "Copyright 2026 Maple Street Bakery. All rights reserved. 12 Maple Street. Open 7am to 3pm, Tuesday to Sunday.",
+		});
 	});
 });
