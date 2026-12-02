@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { buildProfile, MAX_TEXT, truncate } from "./profile";
+import { restaurant } from "../packs/restaurant";
+import { MAX_TEXT, truncate } from "./profile";
+
+const { buildProfile } = restaurant;
 
 describe("buildProfile", () => {
 	test("buildProfile truncates free text at 500 characters", () => {

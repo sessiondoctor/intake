@@ -1,11 +1,11 @@
 export const EVENT_TYPES = ["started", "completed", "rule_confirmed", "rule_adjusted", "rule_discarded", "email_given", "call_clicked"] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
-export type FunnelEvent = { type: EventType; at: number; session: string };
+export type FunnelEvent = { type: EventType; at: number; session: string; pack?: string };
 
 export const isEventType = (v: unknown): v is EventType => typeof v === "string" && (EVENT_TYPES as readonly string[]).includes(v);
 
-export const createEvent = (type: EventType, session: string, now: number = Date.now()): FunnelEvent => ({ type, at: now, session });
+export const createEvent = (type: EventType, session: string, now: number = Date.now(), pack?: string): FunnelEvent => ({ type, at: now, session, pack });
 
 export const shouldSend = (own: boolean): boolean => !own;
 

@@ -37,7 +37,7 @@ describe("server", () => {
 		expect(res.status).toBe(204);
 		const l = lines("events.jsonl");
 		expect(l.length).toBe(1);
-		expect(JSON.parse(l[0])).toEqual({ type: "started", at: 5, session: "s1" });
+		expect(JSON.parse(l[0])).toEqual({ type: "started", at: 5, session: "s1", pack: "restaurant" });
 	});
 
 	test("POST /event with an unknown type returns 400", async () => {

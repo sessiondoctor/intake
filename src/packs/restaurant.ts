@@ -1,9 +1,13 @@
-import type { Question } from "./types";
+import { profileBuilder, text } from "../logic/profile";
+import { fixed, ownRule, parsePercent, reviewRule, scenarioRules, withPct } from "../logic/rules";
+import type { Rule } from "../logic/rules";
+import type { Answers, Question } from "../logic/types";
+import type { Pack } from "./types";
 
 const SHOW_ME = { value: "approve", label: "Ask me first" };
 const AUTO = { value: "auto", label: "Go ahead without asking" };
 
-export const QUESTIONS: readonly Question[] = [
+const QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your business?" },
 	{
 		id: "kind",
@@ -178,3 +182,50 @@ export const QUESTIONS: readonly Question[] = [
 		options: [SHOW_ME, AUTO],
 	},
 ];
+
+const SCENARIO_RULES = [
+	["holiday_hours", "Holiday opening hours need your approval before they are published."],
+	["refund_request", "Refunds need your approval before they are promised to a customer."],
+	["special_post", "New specials need your approval before they are posted online."],
+	["supplier_price", "Supplier substitutions and price changes need your approval before an order is placed."],
+	["customer_photo", "Customer photos are never shared without your approval."],
+] as const;
+
+const compileRules = (a: Answers): Rule[] => {
+	const weekly = Array.isArray(a.weekly_tasks) ? a.weekly_tasks : [];
+	return [
+		withPct("price_change", parsePercent(a.price_pct)),
+		withPct("discount", parsePercent(a.discount_pct)),
+		fixed("allergen", "Allergen information is never changed without text you have approved."),
+		...(a.never_promise === "no" ? [fixed("never_promise", "Health claims and delivery time promises are never published without your approval.")] : []),
+		...(weekly.includes("reviews") ? reviewRule(a.never_review_reply) : []),
+		...scenarioRules(a, SCENARIO_RULES),
+		...ownRule(a),
+	];
+};
+
+export const restaurant: Pack = {
+	id: "restaurant",
+	title: "Rules for your kitchen (early access)",
+	headline: "Write down how your kitchen should run",
+	valueLine: "Answer about 20 questions in 10 to 15 minutes. Get a one-page profile of your business and a list of proposed rules you can confirm, adjust, or discard.",
+	questions: QUESTIONS,
+	compileRules,
+	buildProfile: profileBuilder({
+		questions: QUESTIONS,
+		kindId: "kind",
+		kindFallback: "food business",
+		intro: (name, kind) => `${name} is a ${kind}.`,
+		summaryParts: (a) => [
+			text(a, "team_size") ? `Team: ${text(a, "team_size")}.` : "",
+			text(a, "open_days") ? `Open ${text(a, "open_days")}.` : "",
+			text(a, "customers") ? `Regular customers: ${text(a, "customers")}` : "",
+		],
+		neverList: (a) => [
+			a.never_allergen === "no" ? "Never change allergen information without text you have approved." : "",
+			a.never_promise === "no" ? "Never publish health claims or delivery promises without approval." : "",
+			a.never_review_reply === "never" ? "Never reply to bad reviews." : "",
+			text(a, "never_text"),
+		],
+	}),
+};

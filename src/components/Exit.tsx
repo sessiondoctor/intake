@@ -5,8 +5,9 @@ import { isValidEmail } from "../logic/events";
 import type { EventType } from "../logic/events";
 import type { Profile } from "../logic/profile";
 import type { Rule } from "../logic/rules";
+import type { Pack } from "../packs/types";
 
-type Props = { profile: Profile; rules: Rule[]; session: string; track: (t: EventType) => void; onBack: () => void };
+type Props = { pack: Pack; profile: Profile; rules: Rule[]; session: string; track: (t: EventType) => void; onBack: () => void };
 
 const CALL_URL: string | undefined = import.meta.env.VITE_CALL_URL || undefined;
 
@@ -19,7 +20,7 @@ export const download = (name: string, markdown: string): void => {
 	URL.revokeObjectURL(url);
 };
 
-export const Exit = ({ profile, rules, session, track, onBack }: Props) => {
+export const Exit = ({ pack, profile, rules, session, track, onBack }: Props) => {
 	const [email, setEmail] = useState("");
 	const [consent, setConsent] = useState(false);
 	const [message, setMessage] = useState("");
@@ -33,7 +34,7 @@ export const Exit = ({ profile, rules, session, track, onBack }: Props) => {
 		if (!consent) return setMessage("Please tick the box to agree before sending.");
 		if (sentEmails.current.has(clean)) return setMessage("This email was already sent. Thank you.");
 		try {
-			const res = await fetch("/submit", { method: "POST", body: JSON.stringify({ email: clean, consent: true, session, profile, rules }) });
+			const res = await fetch("/submit", { method: "POST", body: JSON.stringify({ email: clean, consent: true, session, pack: pack.id, profile, rules }) });
 			if (!res.ok) return setMessage("Sorry, that could not be sent. Your answers are kept. Please try again.");
 			sentEmails.current.add(clean);
 			setSent(true);

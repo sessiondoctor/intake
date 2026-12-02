@@ -1,8 +1,8 @@
 import type { FormEvent } from "react";
-import { QUESTIONS } from "../logic/questions";
 import type { Answers, Question } from "../logic/types";
 
 type Props = {
+	questions: readonly Question[];
 	answers: Answers;
 	step: number;
 	onChange: (a: Answers, step: number) => void;
@@ -47,9 +47,9 @@ const Field = ({ q, value, set }: { q: Question; value: string | string[] | unde
 	);
 };
 
-export const Interview = ({ answers, step, onChange, onDone, onExit }: Props) => {
-	const q = QUESTIONS[step];
-	const last = step === QUESTIONS.length - 1;
+export const Interview = ({ questions, answers, step, onChange, onDone, onExit }: Props) => {
+	const q = questions[step];
+	const last = step === questions.length - 1;
 	const ok = canAdvance(q, answers);
 	const next = (e?: FormEvent) => {
 		e?.preventDefault();
@@ -59,11 +59,11 @@ export const Interview = ({ answers, step, onChange, onDone, onExit }: Props) =>
 	};
 	return (
 		<form className="card" onSubmit={next} key={q.id}>
-			<div className="progress" role="progressbar" aria-valuemin={1} aria-valuemax={QUESTIONS.length} aria-valuenow={step + 1} aria-label="Progress">
-				<div className="bar" style={{ width: `${((step + 1) / QUESTIONS.length) * 100}%` }} />
+			<div className="progress" role="progressbar" aria-valuemin={1} aria-valuemax={questions.length} aria-valuenow={step + 1} aria-label="Progress">
+				<div className="bar" style={{ width: `${((step + 1) / questions.length) * 100}%` }} />
 			</div>
 			<p className="small">
-				Question {step + 1} of {QUESTIONS.length}
+				Question {step + 1} of {questions.length}
 			</p>
 			<fieldset>
 				<legend>

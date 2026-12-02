@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { EventType } from "../logic/events";
 import type { Profile } from "../logic/profile";
-import { countStatuses, setParam, setStatus } from "../logic/rules";
+import { TEMPLATES, countStatuses, setParam, setStatus } from "../logic/rules";
 import type { Rule, RuleStatus } from "../logic/rules";
 
 type Props = {
@@ -17,7 +17,8 @@ const LABEL: Record<RuleStatus, string> = { proposed: "Not reviewed yet", confir
 
 const RuleCard = ({ rule, rules, onRules, track }: { rule: Rule; rules: Rule[]; onRules: (r: Rule[]) => void; track: (t: EventType) => void }) => {
 	const [editing, setEditing] = useState(false);
-	const [pct, setPct] = useState(String(rule.params.pct ?? ""));
+	const keys = Object.keys(rule.params);
+	const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(keys.map((k) => [k, String(rule.params[k])])));
 	const [note, setNote] = useState(rule.note ?? "");
 
 	const confirm = () => {
@@ -31,8 +32,8 @@ const RuleCard = ({ rule, rules, onRules, track }: { rule: Rule; rules: Rule[]; 
 		track("rule_discarded");
 	};
 	const save = () => {
-		const withPct = "pct" in rule.params ? setParam(rules, rule.id, "pct", Number(pct)) : rules;
-		onRules(setStatus(withPct, rule.id, "adjusted", note.trim() || undefined));
+		const withParams = keys.reduce((rs, k) => setParam(rs, rule.id, k, values[k]), rules);
+		onRules(setStatus(withParams, rule.id, "adjusted", note.trim() || undefined));
 		setEditing(false);
 		track("rule_adjusted");
 	};
@@ -57,12 +58,12 @@ const RuleCard = ({ rule, rules, onRules, track }: { rule: Rule; rules: Rule[]; 
 			</div>
 			{editing && (
 				<div className="editor">
-					{"pct" in rule.params && (
-						<label>
-							Percent (1 to 100)
-							<input type="text" inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} />
+					{keys.map((k) => (
+						<label key={k}>
+							{TEMPLATES[rule.id]?.params[k]?.label ?? k}
+							<input type="text" inputMode="decimal" value={values[k]} onChange={(e) => setValues({ ...values, [k]: e.target.value })} />
 						</label>
-					)}
+					))}
 					<label>
 						Your note (optional)
 						<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
