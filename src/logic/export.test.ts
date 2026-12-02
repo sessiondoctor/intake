@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { EARLY_ACCESS } from "../copy";
 import { restaurant } from "../packs/restaurant";
+import { checklistFor } from "../scan/checklist";
+import type { SiteFinding } from "../scan/findings";
 import { toMarkdown } from "./export";
 import { setStatus } from "./rules";
 
@@ -51,3 +53,27 @@ describe("toMarkdown", () => {
 		expect(md1.endsWith("\n")).toBe(true);
 	});
 });
+
+describe("toMarkdown with site extras", () => {
+	const finding = (id: string, status: SiteFinding["status"], value: string): SiteFinding => ({ id, label: "Label " + id, value, source: "https://a.example/page", status });
+
+	test("toMarkdown adds findings (not discarded ones) and the access checklist when given", () => {
+		const findings = [finding("a", "confirmed", "kept value"), finding("b", "discarded", "dropped value"), finding("c", "proposed", "open value"), finding("d", "adjusted", "# changed [x](http://evil)")];
+		const md = toMarkdown(buildProfile(answers), compileRules(answers), { findings, checklist: checklistFor(["wordpress"], {}) });
+		expect(md.startsWith(EARLY_ACCESS)).toBe(true);
+		expect(md).toContain("## What the site scan found");
+		expect(md).toContain("Label a: kept value (confirmed; from https://a.example/page)");
+		expect(md).toContain("(not reviewed;");
+		expect(md).not.toContain("dropped value");
+		expect(md).not.toContain("[x](http://evil)");
+		expect(md).toContain("## How an agent would get access");
+		expect(md).toContain("Never share a password");
+	});
+
+	test("toMarkdown without extras has neither section", () => {
+		const md = toMarkdown(buildProfile(answers), compileRules(answers));
+		expect(md).not.toContain("What the site scan found");
+		expect(md).not.toContain("How an agent would get access");
+	});
+});
+

@@ -1,9 +1,14 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import { isEventType, isValidEmail } from "./src/logic/events";
+import { createRateLimiter } from "./src/logic/ratelimit";
 import { DEFAULT_PACK_ID, isPackId } from "./src/packs";
+import { scanSite } from "./src/scan";
 
 export const MAX_BODY_BYTES = 20 * 1024;
+export const SCAN_LIMIT = 10;
+export const SCAN_WINDOW_MS = 60 * 1000;
+const MAX_URL_LENGTH = 2048;
 
 export type ServerOptions = { port: number; dataDir: string; staticDir?: string; hostname?: string };
 
@@ -20,6 +25,16 @@ const packOf = (v: unknown): string => {
 };
 
 const json = (status: number, body: unknown): Response => Response.json(body, { status });
+
+const isWebUrl = (v: unknown): v is string => {
+	if (typeof v !== "string" || v.trim() === "" || v.length > MAX_URL_LENGTH) return false;
+	try {
+		const p = new URL(v.trim()).protocol;
+		return p === "http:" || p === "https:";
+	} catch {
+		return false;
+	}
+};
 
 const readLimited = async (req: Request, max: number): Promise<string> => {
 	const declared = Number(req.headers.get("content-length") ?? "0");
@@ -70,6 +85,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	mkdirSync(opts.dataDir, { recursive: true });
 	const append = (name: string, row: unknown) => appendFileSync(join(opts.dataDir, name), JSON.stringify(row) + "\n");
 	const seen = new Set<string>();
+	const scanLimiter = createRateLimiter(SCAN_LIMIT, SCAN_WINDOW_MS);
 
 	const onEvent = async (req: Request): Promise<Response> => {
 		const b = await readJson(req);
@@ -92,15 +108,27 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 		return json(200, { ok: true });
 	};
 
+	// Only the url is read from the body. Loopback is never settable here (SCAN_ALLOW_LOOPBACK is read from the environment inside scanSite).
+	const onScan = async (req: Request, client: string): Promise<Response> => {
+		if (!scanLimiter.allow(client, Date.now())) return Response.json({ error: "too many scans, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
+		const origin = req.headers.get("origin");
+		if (origin !== null && new URL(origin).host !== req.headers.get("host")) throw new HttpError(403, "cross-origin request refused");
+		if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(415, "content type must be application/json");
+		const b = await readJson(req);
+		if (!isWebUrl(b.url)) throw new HttpError(400, "a web address (http or https) is required");
+		return json(200, await scanSite(b.url));
+	};
+
 	const server = Bun.serve({
 		port: opts.port,
 		hostname: opts.hostname ?? "127.0.0.1",
-		async fetch(req) {
+		async fetch(req, srv) {
 			try {
 				const { pathname } = new URL(req.url);
 				const post = req.method === "POST";
-				if (pathname === "/event" || pathname === "/submit") {
+				if (pathname === "/event" || pathname === "/submit" || pathname === "/scan") {
 					if (!post) return json(405, { error: "method not allowed" });
+					if (pathname === "/scan") return await onScan(req, srv.requestIP(req)?.address ?? "unknown");
 					return pathname === "/event" ? await onEvent(req) : await onSubmit(req);
 				}
 				if (req.method !== "GET" && req.method !== "HEAD") return json(405, { error: "method not allowed" });

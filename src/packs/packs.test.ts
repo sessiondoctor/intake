@@ -12,8 +12,8 @@ describe("pack registry", () => {
 		for (const [key, p] of Object.entries(PACKS)) expect(p.id).toBe(key);
 	});
 
-	test("both packs are registered and the default exists", () => {
-		expect(Object.keys(PACKS).sort()).toEqual(["contractor", "restaurant"]);
+	test("all packs are registered and the default exists", () => {
+		expect(Object.keys(PACKS).sort()).toEqual(["contractor", "restaurant", "site"]);
 		expect(isPackId(DEFAULT_PACK_ID)).toBe(true);
 	});
 
@@ -55,14 +55,16 @@ describe("storeKey", () => {
 	test("restaurant keeps its original key and other packs get their own", () => {
 		expect(storeKey(PACKS.restaurant)).toBe("intake-v1");
 		expect(storeKey(PACKS.contractor)).toBe("intake-v1-contractor");
+		expect(storeKey(PACKS.site)).toBe("intake-v1-site");
 	});
 });
 
 describe("every pack", () => {
-	test("question count is 18 to 22", () => {
+	test("question count is 18 to 22, or 10 to 14 for the site pack", () => {
 		for (const p of ALL) {
-			expect(p.questions.length).toBeGreaterThanOrEqual(18);
-			expect(p.questions.length).toBeLessThanOrEqual(22);
+			const [min, max] = p.id === "site" ? [10, 14] : [18, 22];
+			expect(p.questions.length).toBeGreaterThanOrEqual(min);
+			expect(p.questions.length).toBeLessThanOrEqual(max);
 		}
 	});
 
@@ -70,7 +72,7 @@ describe("every pack", () => {
 		for (const p of ALL) {
 			const ids = p.questions.map((q) => q.id);
 			expect(new Set(ids).size).toBe(ids.length);
-			for (const id of ["business_name", "weekly_tasks", "never_review_reply", "never_text"]) expect(ids).toContain(id);
+			for (const id of p.id === "site" ? ["business_name", "weekly_tasks", "never_text"] : ["business_name", "weekly_tasks", "never_review_reply", "never_text"]) expect(ids).toContain(id);
 		}
 	});
 
