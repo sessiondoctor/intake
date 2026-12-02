@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BlockedAddressError, assertResolvedSafe, checkUrl, isBlockedAddress } from "./safety";
+import { BlockedAddressError, assertResolvedSafe, checkUrl, isBlockedAddress, portAllowed, resolveSafe } from "./safety";
 
 describe("isBlockedAddress", () => {
 	test("isBlockedAddress covers every blocked range", () => {
@@ -136,5 +136,26 @@ describe("assertResolvedSafe", () => {
 	test("assertResolvedSafe allows a public literal and refuses a name that does not resolve", async () => {
 		await expect(assertResolvedSafe("93.184.216.34", false)).resolves.toBeUndefined();
 		await expect(assertResolvedSafe("no-such-host.invalid", false)).rejects.toThrow();
+	});
+});
+
+describe("resolveSafe and portAllowed", () => {
+	const answer = (...addresses: string[]) => async () => addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
+
+	test("resolveSafe returns the first address after checking every one", async () => {
+		expect(await resolveSafe("a.test", false, answer("93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"))).toEqual({ address: "93.184.216.34", family: 4 });
+		await expect(resolveSafe("a.test", false, answer("93.184.216.34", "127.0.0.1"))).rejects.toBeInstanceOf(BlockedAddressError);
+		await expect(resolveSafe("a.test", true, answer("127.0.0.1", "10.0.0.1"))).rejects.toBeInstanceOf(BlockedAddressError);
+		await expect(resolveSafe("a.test", true, answer("127.0.0.1"))).resolves.toEqual({ address: "127.0.0.1", family: 4 });
+		await expect(resolveSafe("a.test", false, answer())).rejects.toThrow();
+	});
+
+	test("portAllowed allows 80 and 443, and other ports only for loopback when loopback is allowed", () => {
+		expect(portAllowed(new URL("http://a.test/"), "93.184.216.34", false)).toBe(true);
+		expect(portAllowed(new URL("https://a.test:443/"), "93.184.216.34", false)).toBe(true);
+		expect(portAllowed(new URL("http://a.test:8080/"), "93.184.216.34", false)).toBe(false);
+		expect(portAllowed(new URL("http://a.test:8080/"), "93.184.216.34", true)).toBe(false);
+		expect(portAllowed(new URL("http://a.test:8080/"), "127.0.0.1", true)).toBe(true);
+		expect(portAllowed(new URL("http://a.test:8080/"), "127.0.0.1", false)).toBe(false);
 	});
 });

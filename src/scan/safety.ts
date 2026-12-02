@@ -82,7 +82,8 @@ const isLocalName = (host: string): boolean => host === "localhost" || host.ends
 
 const isLiteral = (host: string): boolean => parseV4(host) !== null || host.includes(":");
 
-export const checkUrl = (raw: string, allowLoopback = false): UrlCheck => {
+// anyPort leaves the port rule to the caller, who applies portAllowed once the address is known.
+export const checkUrl = (raw: string, allowLoopback = false, anyPort = false): UrlCheck => {
 	if (typeof raw !== "string" || raw.trim() === "" || raw.length > MAX_URL_LENGTH) return { ok: false, reason: "That does not look like a web address." };
 	let url: URL;
 	try {
@@ -98,15 +99,30 @@ export const checkUrl = (raw: string, allowLoopback = false): UrlCheck => {
 	const loopback = literal ? isLoopback(host) : isLocalName(host);
 	if (literal && isBlockedAddress(host) && !(allowLoopback && loopback)) return { ok: false, reason: "That address is not public, so it cannot be scanned." };
 	if (!literal && isLocalName(host) && !allowLoopback) return { ok: false, reason: "That address is not public, so it cannot be scanned." };
-	if (!ALLOWED_PORTS.has(url.port) && !(allowLoopback && loopback)) return { ok: false, reason: "Only the standard web ports 80 and 443 can be scanned." };
+	if (!anyPort && !ALLOWED_PORTS.has(url.port) && !(allowLoopback && loopback)) return { ok: false, reason: "Only the standard web ports 80 and 443 can be scanned." };
 	return { ok: true, url };
 };
 
-export const assertResolvedSafe = async (host: string, allowLoopback: boolean): Promise<void> => {
-	const name = bareHost(host);
-	const found = await lookup(name, { all: true });
+export type Resolved = { address: string; family: number };
+
+export type Resolver = (host: string) => Promise<Resolved[]>;
+
+export const systemResolver: Resolver = (host) => lookup(host, { all: true });
+
+// Resolve once, check every address, and return the one to connect to. The caller must connect to exactly this address
+// (not resolve the name again), otherwise a hostile DNS server could answer differently the second time.
+export const resolveSafe = async (host: string, allowLoopback: boolean, resolver: Resolver = systemResolver): Promise<Resolved> => {
+	const found = await resolver(bareHost(host));
 	if (found.length === 0) throw new Error("host did not resolve");
 	for (const { address } of found) {
-		if (isBlockedAddress(address) && !(allowLoopback && isLoopback(address))) throw new BlockedAddressError("host resolves to a blocked address");
+		if (typeof address !== "string" || (isBlockedAddress(address) && !(allowLoopback && isLoopback(address)))) throw new BlockedAddressError("host resolves to a blocked address");
 	}
+	return found[0];
 };
+
+export const assertResolvedSafe = async (host: string, allowLoopback: boolean, resolver: Resolver = systemResolver): Promise<void> => {
+	await resolveSafe(host, allowLoopback, resolver);
+};
+
+// Ports 80 and 443 only; any port when loopback is allowed and the checked address is loopback.
+export const portAllowed = (url: URL, address: string, allowLoopback: boolean): boolean => ALLOWED_PORTS.has(url.port) || (allowLoopback && isLoopback(address));

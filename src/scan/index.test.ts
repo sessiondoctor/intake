@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { pickLinks, sameSite, scanSite } from "./index";
 
 type Handler = (req: Request) => Response | Promise<Response>;
@@ -322,5 +324,134 @@ describe("pickLinks", () => {
 		expect(pickLinks(links, home, 3)).toEqual(["https://example.com/a", "https://example.com/d", "https://example.com/e"]);
 		expect(pickLinks(links, home, 2)).toEqual(["https://example.com/a", "https://example.com/d"]);
 		expect(pickLinks(links, home, 0)).toEqual([]);
+	});
+});
+
+describe("address pinning (DNS rebinding)", () => {
+	const fixtureText = (name: string) => readFileSync(join(import.meta.dir, "fixtures", name), "utf8");
+	const LOOPBACK = [{ address: "127.0.0.1", family: 4 }];
+	const answer = (table: Record<string, { address: string; family: number }[]>) => {
+		const calls: string[] = [];
+		const resolve = async (host: string) => {
+			calls.push(host);
+			return table[host] ?? [];
+		};
+		return { calls, resolve };
+	};
+
+	test("scanSite connects to the checked address and does not resolve the name again", async () => {
+		const hosts: string[] = [];
+		start((req) => {
+			hosts.push(req.headers.get("host") ?? "");
+			return html("<title>Pinned</title>");
+		});
+		const dns = answer({ "pinned.test": LOOPBACK });
+		const r = await scanSite(`http://pinned.test:${server.port}/`, { ...LOCAL, resolve: dns.resolve });
+		if (!r.ok) throw new Error(r.error);
+		expect(r.pages[0].title).toBe("Pinned");
+		expect(dns.calls).toEqual(["pinned.test"]);
+		expect(hosts).toEqual([`pinned.test:${server.port}`]);
+	});
+
+	test("scanSite refuses a name whose answer holds a public-looking address and a loopback address", async () => {
+		start(() => html("<title>secret</title>"));
+		const dns = answer({ "rebind.test": [{ address: "93.184.216.34", family: 4 }, ...LOOPBACK] });
+		const r = await scanSite(`http://rebind.test/`, { resolve: dns.resolve });
+		expect(r).toEqual({ ok: false, error: "That address is not public, so it cannot be scanned." });
+		expect(hits).toEqual([]);
+		const reversed = answer({ "rebind.test": [...LOOPBACK, { address: "93.184.216.34", family: 4 }] });
+		expect(await scanSite(`http://rebind.test/`, { resolve: reversed.resolve })).toEqual({ ok: false, error: "That address is not public, so it cannot be scanned." });
+		expect(hits).toEqual([]);
+	});
+
+	test("scanSite refuses every blocked kind of answer, even with loopback allowed", async () => {
+		start(() => html("<title>secret</title>"));
+		for (const address of ["10.0.0.5", "169.254.169.254", "192.168.1.1", "100.64.0.1", "0.0.0.0", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "::ffff:169.254.169.254", "not an address"]) {
+			const dns = answer({ "x.test": [{ address, family: address.includes(":") ? 6 : 4 }] });
+			const r = await scanSite(`http://x.test:${server.port}/`, { ...LOCAL, resolve: dns.resolve });
+			expect([address, r.ok]).toEqual([address, false]);
+		}
+		expect(hits).toEqual([]);
+	});
+
+	test("scanSite checks the name again on every hop and skips a page whose name now answers with a blocked address", async () => {
+		let n = 0;
+		start((req) => (new URL(req.url).pathname === "/" ? html('<title>Home</title><a href="/two">two</a>') : html("<title>Two</title>")));
+		const resolve = async () => {
+			n++;
+			return n === 1 ? LOOPBACK : [{ address: "10.0.0.5", family: 4 }];
+		};
+		const r = await scanSite(`http://pinned.test:${server.port}/`, { ...LOCAL, resolve });
+		if (!r.ok) throw new Error(r.error);
+		expect(r.pages.map((p) => p.title)).toEqual(["Home"]);
+		expect(n).toBeGreaterThan(1);
+		expect(hits).toEqual(["/"]);
+	});
+
+	test("scanSite refuses a redirect to a name that resolves to a blocked address", async () => {
+		start(() => new Response(null, { status: 302, headers: { location: `http://evil.test:${server.port}/` } }));
+		const dns = answer({ "pinned.test": LOOPBACK, "evil.test": [{ address: "10.0.0.5", family: 4 }] });
+		const r = await scanSite(`http://pinned.test:${server.port}/`, { ...LOCAL, resolve: dns.resolve });
+		expect(r).toEqual({ ok: false, error: "That address is not public, so it cannot be scanned." });
+		expect(hits).toEqual(["/"]);
+	});
+
+	test("scanSite returns an error result when a name does not resolve", async () => {
+		start(() => html("<title>x</title>"));
+		const dns = answer({});
+		const r = await scanSite(`http://nothing.test:${server.port}/`, { ...LOCAL, resolve: dns.resolve });
+		expect(r.ok).toBe(false);
+		expect(hits).toEqual([]);
+	});
+
+	test("scanSite keeps the port rule: other ports are refused unless the address is loopback and loopback is allowed", async () => {
+		start(() => html("<title>x</title>"));
+		const dns = answer({ "pub.test": [{ address: "93.184.216.34", family: 4 }], "pinned.test": LOOPBACK });
+		expect(await scanSite("http://pub.test:8080/", { ...LOCAL, resolve: dns.resolve })).toEqual({ ok: false, error: "Only the standard web ports 80 and 443 can be scanned." });
+		expect((await scanSite(`http://pinned.test:${server.port}/`, { resolve: dns.resolve })).ok).toBe(false);
+		expect((await scanSite(`http://pinned.test:${server.port}/`, { ...LOCAL, resolve: dns.resolve })).ok).toBe(true);
+	});
+
+	test("scanSite over https connects to the checked address and checks the certificate against the original name", async () => {
+		const key = fixtureText("test-key.pem");
+		const cert = fixtureText("test-cert.pem");
+		server = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			tls: { key, cert },
+			fetch: (req) => {
+				hits.push(new URL(req.url).pathname);
+				return html("<title>Secure</title>");
+			},
+		});
+		const dns = answer({ "pinned.test": LOOPBACK, "wrong.test": LOOPBACK });
+		const ok = await scanSite(`https://pinned.test:${server.port}/`, { ...LOCAL, resolve: dns.resolve, tlsCa: cert });
+		if (!ok.ok) throw new Error(ok.error);
+		expect(ok.pages[0].title).toBe("Secure");
+		expect(ok.headers.https).toBe(true);
+		expect(dns.calls).toEqual(["pinned.test"]);
+		const before = hits.length;
+		expect(await scanSite(`https://wrong.test:${server.port}/`, { ...LOCAL, resolve: dns.resolve, tlsCa: cert })).toEqual({ ok: false, error: "Could not reach that site." });
+		expect(await scanSite(`https://pinned.test:${server.port}/`, { ...LOCAL, resolve: dns.resolve })).toEqual({ ok: false, error: "Could not reach that site." });
+		expect(hits.length).toBe(before);
+	});
+
+	test("scanSite reads gzip bodies and stops a compression bomb at the byte cap", async () => {
+		const small = Bun.gzipSync(new TextEncoder().encode("<title>Zipped</title><p>hello</p>"));
+		start(() => new Response(small, { headers: { "content-type": "text/html", "content-encoding": "gzip" } }));
+		const ok = await scanSite(base(), LOCAL);
+		if (!ok.ok) throw new Error(ok.error);
+		expect(ok.pages[0].title).toBe("Zipped");
+		server.stop(true);
+		const bomb = Bun.gzipSync(new TextEncoder().encode("<title>Bomb</title>" + "a".repeat(64 * 1024 * 1024)));
+		start(() => new Response(bomb, { headers: { "content-type": "text/html", "content-encoding": "gzip" } }));
+		const started = performance.now();
+		const r = await scanSite(base(), { ...LOCAL, maxBytes: 5000 });
+		if (!r.ok) throw new Error(r.error);
+		expect(r.truncated.length).toBe(1);
+		expect(performance.now() - started).toBeLessThan(2000);
+		server.stop(true);
+		start(() => new Response("x", { headers: { "content-type": "text/html", "content-encoding": "compress" } }));
+		expect((await scanSite(base(), LOCAL)).ok).toBe(false);
 	});
 });

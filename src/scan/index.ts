@@ -1,21 +1,28 @@
+import { request as httpRequest } from "node:http";
+import type { IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import type { LookupFunction } from "node:net";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { parsePage } from "./parse";
 import type { PageFacts } from "./parse";
 import { parseRobots } from "./robots";
-import { BlockedAddressError, assertResolvedSafe, checkUrl } from "./safety";
+import { BlockedAddressError, checkUrl, portAllowed, resolveSafe, systemResolver } from "./safety";
+import type { Resolved, Resolver } from "./safety";
 
 export const USER_AGENT = "HoodwinkSiteScan/0.1";
 
 export const LIMITS = { maxPages: 11, maxBytes: 1024 * 1024, requestMs: 8000, totalMs: 20000, maxRedirects: 3, robotsBytes: 256 * 1024 } as const;
 
-export type ScanOptions = { allowLoopback?: boolean; maxPages?: number; maxBytes?: number; requestMs?: number; totalMs?: number };
+// resolve and tlsCa exist for tests (a fake name server answer, a local test certificate). The HTTP route never sets any option.
+export type ScanOptions = { allowLoopback?: boolean; maxPages?: number; maxBytes?: number; requestMs?: number; totalMs?: number; resolve?: Resolver; tlsCa?: string };
 
 export type ScanHeaders = { server?: string; lastModified?: string; https: boolean };
 
 export type ScanResult = { ok: true; pages: PageFacts[]; truncated: string[]; headers: ScanHeaders } | { ok: false; error: string };
 
-// Known residual risk: the address check (DNS lookup) and the connection (fetch resolves the name again) are two steps.
-// A hostile DNS server could answer with a public address first and a private one second (DNS rebinding).
-// This is not fully closed. It is acceptable for local use only. Close it (connect to the checked address) before any hosted use.
+// DNS rebinding is closed: every hop resolves the name once, checks every address, and connects to the first
+// checked address (node:http and node:https with a lookup that returns only that address). The Host header and the TLS
+// server name stay the original name, so certificates are still checked against it.
 
 class ScanError extends Error {}
 
@@ -55,7 +62,7 @@ export const pickLinks = (links: { href: string }[], home: URL, max: number): st
 	return picked;
 };
 
-type Budget = { allowLoopback: boolean; maxBytes: number; requestMs: number; total: AbortSignal };
+type Budget = { allowLoopback: boolean; maxBytes: number; requestMs: number; total: AbortSignal; resolve: Resolver; tlsCa?: string };
 
 type Fetched = { url: URL; status: number; contentType: string; headers: Headers; text: string; truncated: boolean };
 
@@ -68,56 +75,113 @@ const decoder = (contentType: string): TextDecoder => {
 	}
 };
 
-const readCapped = async (res: Response, max: number): Promise<{ text: string; truncated: boolean }> => {
-	const reader = res.body?.getReader();
-	if (!reader) return { text: "", truncated: false };
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	let truncated = false;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		const room = max - total;
-		if (value.byteLength >= room) {
-			chunks.push(value.subarray(0, room));
-			total += room;
-			truncated = true;
-			await reader.cancel().catch(() => undefined);
-			break;
+const toHeaders = (res: IncomingMessage): Headers => {
+	const h = new Headers();
+	for (const [k, v] of Object.entries(res.headers)) {
+		if (v === undefined) continue;
+		try {
+			h.set(k, Array.isArray(v) ? v.join(", ") : v);
+		} catch {
+			// a header value fetch rules refuse is dropped
 		}
-		chunks.push(value);
-		total += value.byteLength;
 	}
-	return { text: decoder(res.headers.get("content-type") ?? "").decode(Buffer.concat(chunks)), truncated };
+	return h;
 };
 
-// Every hop is checked: URL rules, then every address the name resolves to. Redirects are followed by hand.
+// Connects to the already-checked address. The name stays in the Host header and in the TLS server name.
+const connect = (url: URL, pinned: Resolved, b: Budget, signal: AbortSignal): Promise<IncomingMessage> =>
+	new Promise((resolve, reject) => {
+		const secure = url.protocol === "https:";
+		const lookup: LookupFunction = (_host, options, cb) => {
+			const done = cb as (...args: unknown[]) => void;
+			if (options?.all) done(null, [{ address: pinned.address, family: pinned.family }]);
+			else done(null, pinned.address, pinned.family);
+		};
+		const req = (secure ? httpsRequest : httpRequest)(
+			{
+				hostname: url.hostname.replace(/^\[|\]$/g, ""),
+				port: url.port === "" ? (secure ? 443 : 80) : Number(url.port),
+				path: url.pathname + url.search,
+				method: "GET",
+				agent: false,
+				headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml,text/plain;q=0.8", "accept-encoding": "gzip, deflate, br" },
+				lookup,
+				...(secure && b.tlsCa ? { ca: b.tlsCa } : {}),
+			},
+			resolve,
+		);
+		const abort = () => req.destroy(new Error("aborted"));
+		if (signal.aborted) return abort();
+		signal.addEventListener("abort", abort, { once: true });
+		req.on("error", reject);
+		req.on("close", () => signal.removeEventListener("abort", abort));
+		req.end();
+	});
+
+const DECODERS: Record<string, () => NodeJS.ReadWriteStream> = { gzip: createGunzip, "x-gzip": createGunzip, deflate: createInflate, br: createBrotliDecompress };
+
+// Reads at most max bytes of the decoded body, then destroys the connection.
+const readCapped = async (res: IncomingMessage, max: number): Promise<{ text: string; truncated: boolean }> => {
+	const encoding = String(res.headers["content-encoding"] ?? "").trim().toLowerCase();
+	const make = DECODERS[encoding];
+	if (encoding !== "" && encoding !== "identity" && !make) throw new ScanError(MESSAGES.notHtml);
+	const source = make ? res.pipe(make()) : res;
+	const chunks: Buffer[] = [];
+	let total = 0;
+	let truncated = false;
+	try {
+		for await (const chunk of source as AsyncIterable<Buffer>) {
+			const room = max - total;
+			if (chunk.length >= room) {
+				chunks.push(chunk.subarray(0, room));
+				total += room;
+				truncated = true;
+				break;
+			}
+			chunks.push(chunk);
+			total += chunk.length;
+		}
+	} finally {
+		(source as { destroy?: () => void }).destroy?.();
+		res.destroy();
+	}
+	return { text: decoder(String(res.headers["content-type"] ?? "")).decode(Buffer.concat(chunks)), truncated };
+};
+
+// Every hop: URL rules, one name lookup, every address checked, connect to the checked address. Redirects are followed by hand.
 const fetchChecked = async (start: string, b: Budget, wantBody: (contentType: string) => boolean, maxBytes: number): Promise<Fetched> => {
 	let next = start;
 	for (let hop = 0; hop <= LIMITS.maxRedirects; hop++) {
-		const checked = checkUrl(next, b.allowLoopback);
+		const checked = checkUrl(next, b.allowLoopback, true);
 		if (!checked.ok) throw new ScanError(hop === 0 ? checked.reason : MESSAGES.blocked);
 		const url = checked.url;
-		await assertResolvedSafe(url.hostname, b.allowLoopback);
+		const pinned = await resolveSafe(url.hostname, b.allowLoopback, b.resolve);
+		if (!portAllowed(url, pinned.address, b.allowLoopback)) throw new ScanError(hop === 0 ? "Only the standard web ports 80 and 443 can be scanned." : MESSAGES.blocked);
 		const signal = AbortSignal.any([b.total, AbortSignal.timeout(b.requestMs)]);
-		const res = await fetch(url, { redirect: "manual", signal, headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml,text/plain;q=0.8" } });
-		const location = res.headers.get("location");
-		if (REDIRECTS.has(res.status) && location) {
-			await res.body?.cancel().catch(() => undefined);
-			try {
-				next = new URL(location, url).href;
-			} catch {
-				throw new ScanError(MESSAGES.unreachable);
+		try {
+			const res = await connect(url, pinned, b, signal);
+			const status = res.statusCode ?? 0;
+			const headers = toHeaders(res);
+			const location = headers.get("location");
+			if (REDIRECTS.has(status) && location) {
+				res.destroy();
+				try {
+					next = new URL(location, url).href;
+				} catch {
+					throw new ScanError(MESSAGES.unreachable);
+				}
+				continue;
 			}
-			continue;
+			const contentType = (headers.get("content-type") ?? "").toLowerCase();
+			if (status >= 400 || !wantBody(contentType)) {
+				res.destroy();
+				return { url, status, contentType, headers, text: "", truncated: false };
+			}
+			return { url, status, contentType, headers, ...(await readCapped(res, maxBytes)) };
+		} catch (e) {
+			if (signal.aborted) throw new ScanError(MESSAGES.timeout);
+			throw e;
 		}
-		const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
-		if (res.status >= 400 || !wantBody(contentType)) {
-			await res.body?.cancel().catch(() => undefined);
-			return { url, status: res.status, contentType, headers: res.headers, text: "", truncated: false };
-		}
-		const body = await readCapped(res, maxBytes);
-		return { url, status: res.status, contentType, headers: res.headers, ...body };
 	}
 	throw new ScanError(MESSAGES.redirects);
 };
@@ -127,9 +191,7 @@ const isHtml = (contentType: string): boolean => /^(text\/html|application\/xhtm
 const explain = (e: unknown): string => {
 	if (e instanceof ScanError) return e.message;
 	if (e instanceof BlockedAddressError) return MESSAGES.blocked;
-	const name = (e as { name?: string })?.name;
 	const code = (e as { code?: string })?.code;
-	if (name === "TimeoutError" || name === "AbortError") return MESSAGES.timeout;
 	if (code === "ENOTFOUND" || code === "EAI_AGAIN" || code === "ENODATA") return MESSAGES.notFound;
 	return MESSAGES.unreachable;
 };
@@ -155,9 +217,11 @@ export const scanSite = async (raw: string, opts: ScanOptions = {}): Promise<Sca
 		maxBytes: opts.maxBytes ?? LIMITS.maxBytes,
 		requestMs: opts.requestMs ?? LIMITS.requestMs,
 		total: AbortSignal.timeout(opts.totalMs ?? LIMITS.totalMs),
+		resolve: opts.resolve ?? systemResolver,
+		tlsCa: opts.tlsCa,
 	};
 	try {
-		const first = checkUrl(raw, b.allowLoopback);
+		const first = checkUrl(raw, b.allowLoopback, true);
 		if (!first.ok) return { ok: false, error: first.reason };
 		const home = await fetchChecked(first.url.href, b, isHtml, b.maxBytes);
 		if (home.status >= 400 || !isHtml(home.contentType)) return { ok: false, error: MESSAGES.notHtml };
