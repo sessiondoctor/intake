@@ -110,4 +110,25 @@ describe("server", () => {
 	test("wrong method returns 405", async () => {
 		expect((await fetch(url("/event"))).status).toBe(405);
 	});
+
+	test("POST /event stores the pack id", async () => {
+		expect((await post("/event", JSON.stringify({ type: "started", at: 6, session: "s2", pack: "contractor" }))).status).toBe(204);
+		expect(JSON.parse(lines("events.jsonl")[0])).toEqual({ type: "started", at: 6, session: "s2", pack: "contractor" });
+	});
+
+	test("POST /event with an unknown pack returns 400 and stores nothing", async () => {
+		for (const pack of ["plumber", 5, "toString"]) {
+			expect((await post("/event", JSON.stringify({ type: "started", session: "s3", pack }))).status).toBe(400);
+		}
+		expect(lines("events.jsonl").length).toBe(0);
+	});
+
+	test("POST /submit stores the pack id and refuses an unknown pack", async () => {
+		const ok = await post("/submit", JSON.stringify({ email: "a@b.co", consent: true, session: "s4", pack: "contractor" }));
+		expect(ok.status).toBe(200);
+		expect(JSON.parse(lines("submissions.jsonl")[0]).pack).toBe("contractor");
+		const bad = await post("/submit", JSON.stringify({ email: "c@d.co", consent: true, session: "s5", pack: "plumber" }));
+		expect(bad.status).toBe(400);
+		expect(lines("submissions.jsonl").length).toBe(1);
+	});
 });
