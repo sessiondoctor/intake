@@ -11,6 +11,7 @@ type Props = {
 	track: (t: EventType) => void;
 	onBack: () => void;
 	onNext: () => void;
+	checklist?: string[];
 };
 
 const LABEL: Record<RuleStatus, string> = { proposed: "Not reviewed yet", confirmed: "Confirmed", adjusted: "Adjusted", discarded: "Discarded" };
@@ -77,7 +78,7 @@ const RuleCard = ({ rule, rules, onRules, track }: { rule: Rule; rules: Rule[]; 
 	);
 };
 
-export const Results = ({ profile, rules, onRules, track, onBack, onNext }: Props) => {
+export const Results = ({ profile, rules, onRules, track, onBack, onNext, checklist = [] }: Props) => {
 	const c = countStatuses(rules);
 	return (
 		<section className="card">
@@ -106,6 +107,16 @@ export const Results = ({ profile, rules, onRules, track, onBack, onNext }: Prop
 			<p className="small" aria-live="polite">
 				{c.confirmed} confirmed, {c.adjusted} adjusted, {c.discarded} discarded, {c.proposed} not reviewed yet.
 			</p>
+			{checklist.length > 0 && (
+				<>
+					<h2>How an agent would get access</h2>
+					<ul>
+						{checklist.map((c) => (
+							<li key={c}>{c}</li>
+						))}
+					</ul>
+				</>
+			)}
 			<div className="row">
 				<button type="button" onClick={onBack}>
 					Back to questions

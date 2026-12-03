@@ -4,6 +4,7 @@ import type { Answers, Question } from "../logic/types";
 
 export type Pack = {
 	id: string;
+	scan?: boolean;
 	title: string;
 	headline: string;
 	valueLine: string;

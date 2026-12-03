@@ -7,6 +7,7 @@ export default defineConfig({
 		proxy: {
 			"/event": "http://localhost:3000",
 			"/submit": "http://localhost:3000",
+			"/scan": "http://localhost:3000",
 		},
 	},
 });
