@@ -1,16 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Exit } from "./components/Exit";
+import { Findings } from "./components/Findings";
 import { Interview } from "./components/Interview";
 import { Landing } from "./components/Landing";
 import { Results } from "./components/Results";
+import { Scan } from "./components/Scan";
 import { createEvent, isOwnSession, shouldSend } from "./logic/events";
 import type { EventType } from "./logic/events";
 import type { Rule } from "./logic/rules";
 import type { Answers } from "./logic/types";
+import { IDLE_LIMIT_MS, resetAll, shouldReset } from "./kiosk";
 import { selectPack, storeKey } from "./packs";
+import { checklistFor, platformOf } from "./scan/checklist";
+import { buildFindings } from "./scan/findings";
+import type { SiteFinding } from "./scan/findings";
 import { newSession, readStore, writeStore } from "./storage";
 
-type Stage = "landing" | "interview" | "results" | "exit";
+type Stage = "landing" | "scan" | "findings" | "interview" | "results" | "exit";
+
+type ScanState = { findings: SiteFinding[]; stack: string[] };
+
+const loadScan = (key: string): ScanState | null => {
+	try {
+		const raw = readStore(key);
+		const v = raw ? JSON.parse(raw) : null;
+		if (v && Array.isArray(v.findings) && Array.isArray(v.stack)) return { findings: v.findings, stack: v.stack };
+	} catch {
+		// ignore a damaged saved state
+	}
+	return null;
+};
 
 const loadSaved = (key: string, count: number): { answers: Answers; step: number } => {
 	try {
@@ -34,6 +53,9 @@ export const App = () => {
 	const [answers, setAnswers] = useState<Answers>(saved.answers);
 	const [step, setStep] = useState(saved.step);
 	const [rules, setRules] = useState<Rule[]>([]);
+	const scanKey = `${key}-scan`;
+	const [scanState, setScanState] = useState<ScanState | null>(() => (pack.scan ? loadScan(scanKey) : null));
+	const lastActivity = useRef(Date.now());
 	const session = useRef(newSession()).current;
 	const own = useMemo(() => isOwnSession(window.location.search, readStore("own")), []);
 
@@ -55,7 +77,48 @@ export const App = () => {
 
 	const start = () => {
 		track("started");
-		setStage("interview");
+		setStage(pack.scan ? "scan" : "interview");
+	};
+
+	const onScanned = (result: { pages: Parameters<typeof buildFindings>[0]; headers: Parameters<typeof buildFindings>[1] }) => {
+		const state = { findings: buildFindings(result.pages, result.headers), stack: [...new Set(result.pages.flatMap((p) => p.stackHints))] };
+		setScanState(state);
+		writeStore(scanKey, JSON.stringify(state));
+		const platform = platformOf(state.stack);
+		if (platform && answers.site_platform === undefined) onAnswers({ ...answers, site_platform: platform }, step);
+		setStage("findings");
+	};
+
+	const onFindings = (findings: SiteFinding[]) => {
+		const state = { findings, stack: scanState?.stack ?? [] };
+		setScanState(state);
+		writeStore(scanKey, JSON.stringify(state));
+	};
+
+	// Clears answers, findings, and stored data, then reloads so no state stays in memory.
+	const nextCustomer = useCallback(() => {
+		resetAll(window.localStorage, [key, scanKey]);
+		window.location.reload();
+	}, [key, scanKey]);
+
+	useEffect(() => {
+		if (!pack.scan || stage === "landing") return;
+		const touch = () => {
+			lastActivity.current = Date.now();
+		};
+		const events = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
+		for (const e of events) window.addEventListener(e, touch, { passive: true });
+		const timer = window.setInterval(() => {
+			if (shouldReset(lastActivity.current, Date.now(), IDLE_LIMIT_MS)) nextCustomer();
+		}, 5000);
+		return () => {
+			for (const e of events) window.removeEventListener(e, touch);
+			window.clearInterval(timer);
+		};
+	}, [pack, stage, nextCustomer]);
+
+	const askReset = () => {
+		if (stage === "exit" || window.confirm("Clear everything on this tablet and start the next customer?")) nextCustomer();
 	};
 
 	const finish = () => {
@@ -66,13 +129,25 @@ export const App = () => {
 
 	const profile = useMemo(() => pack.buildProfile(answers), [pack, answers]);
 
+	const checklist = useMemo(() => (pack.scan ? checklistFor(scanState?.stack ?? [], answers) : []), [pack, scanState, answers]);
+	const extras = useMemo(() => (pack.scan ? { findings: scanState?.findings ?? [], checklist } : undefined), [pack, scanState, checklist]);
+
 	return (
 		<main className="page">
 			{own && <p className="own">Own session: no events are sent.</p>}
+			{pack.scan && stage !== "landing" && (
+				<p className="row">
+					<button type="button" onClick={askReset}>
+						Next customer
+					</button>
+				</p>
+			)}
 			{stage === "landing" && <Landing pack={pack} onStart={start} hasSaved={Object.keys(saved.answers).length > 0} />}
+			{stage === "scan" && <Scan onResult={onScanned} onSkip={() => setStage("interview")} onBack={() => setStage("landing")} />}
+			{stage === "findings" && scanState && <Findings findings={scanState.findings} onChange={onFindings} onBack={() => setStage("scan")} onNext={() => setStage("interview")} />}
 			{stage === "interview" && <Interview questions={pack.questions} answers={answers} step={step} onChange={onAnswers} onDone={finish} onExit={() => setStage("landing")} />}
-			{stage === "results" && <Results profile={profile} rules={rules} onRules={setRules} track={track} onBack={() => setStage("interview")} onNext={() => setStage("exit")} />}
-			{stage === "exit" && <Exit pack={pack} profile={profile} rules={rules} session={session} track={track} onBack={() => setStage("results")} />}
+			{stage === "results" && <Results profile={profile} rules={rules} onRules={setRules} track={track} onBack={() => setStage("interview")} onNext={() => setStage("exit")} checklist={checklist} />}
+			{stage === "exit" && <Exit pack={pack} profile={profile} rules={rules} session={session} track={track} onBack={() => setStage("results")} extras={extras} onNextCustomer={pack.scan ? nextCustomer : undefined} />}
 		</main>
 	);
 };

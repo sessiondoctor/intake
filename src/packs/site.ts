@@ -158,6 +158,7 @@ const profile = profileBuilder({
 
 export const site: Pack = {
 	id: "site",
+	scan: true,
 	title: "Onboard your website for an agent (early access)",
 	headline: "Set up your website so an agent can help, safely",
 	valueLine: "Give us your site address. We look at the public pages, you confirm what we found, then answer about 12 questions in 15 minutes. Get a site profile, proposed change rules, and an access checklist.",

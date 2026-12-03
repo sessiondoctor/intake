@@ -1,13 +1,14 @@
 import { useRef, useState } from "react";
 import { CONSENT_TEXT, EARLY_ACCESS } from "../copy";
 import { toMarkdown } from "../logic/export";
+import type { Extras } from "../logic/export";
 import { isValidEmail } from "../logic/events";
 import type { EventType } from "../logic/events";
 import type { Profile } from "../logic/profile";
 import type { Rule } from "../logic/rules";
 import type { Pack } from "../packs/types";
 
-type Props = { pack: Pack; profile: Profile; rules: Rule[]; session: string; track: (t: EventType) => void; onBack: () => void };
+type Props = { pack: Pack; profile: Profile; rules: Rule[]; session: string; track: (t: EventType) => void; onBack: () => void; extras?: Extras; onNextCustomer?: () => void };
 
 const CALL_URL: string | undefined = import.meta.env.VITE_CALL_URL || undefined;
 
@@ -20,7 +21,7 @@ export const download = (name: string, markdown: string): void => {
 	URL.revokeObjectURL(url);
 };
 
-export const Exit = ({ pack, profile, rules, session, track, onBack }: Props) => {
+export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onNextCustomer }: Props) => {
 	const [email, setEmail] = useState("");
 	const [consent, setConsent] = useState(false);
 	const [message, setMessage] = useState("");
@@ -49,7 +50,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack }: Props) =>
 		<section className="card">
 			<h1>Take it with you</h1>
 			<p className="notice">{EARLY_ACCESS}</p>
-			<button className="primary" type="button" onClick={() => download("business-profile-and-rules.md", toMarkdown(profile, rules))}>
+			<button className="primary" type="button" onClick={() => download(pack.scan ? "site-profile-and-rules.md" : "business-profile-and-rules.md", toMarkdown(profile, rules, extras))}>
 				Download profile and rules
 			</button>
 			<h2>Join the waitlist (optional)</h2>
@@ -81,7 +82,13 @@ export const Exit = ({ pack, profile, rules, session, track, onBack }: Props) =>
 				<button type="button" onClick={onBack}>
 					Back to rules
 				</button>
+				{onNextCustomer && (
+					<button className="primary" type="button" onClick={onNextCustomer}>
+						Next customer
+					</button>
+				)}
 			</div>
+			{onNextCustomer && <p className="small">Next customer clears every answer and finding from this tablet. Download first if you want a copy.</p>}
 		</section>
 	);
 };

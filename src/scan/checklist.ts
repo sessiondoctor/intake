@@ -45,10 +45,13 @@ const ALWAYS = [
 	"Write down who granted access, when, and to what, and set a date to review it.",
 ];
 
+// First platform in PLATFORMS that the scan hints at, if any.
+export const platformOf = (stack: string[]): Platform | undefined => PLATFORMS.find((p) => stack.includes(p));
+
 const pick = (stack: string[], answers: Answers): Platform => {
 	const asked = answers.site_platform;
 	if (typeof asked === "string" && (PLATFORMS as readonly string[]).includes(asked)) return asked as Platform;
-	return PLATFORMS.find((p) => stack.includes(p)) ?? "unknown";
+	return platformOf(stack) ?? "unknown";
 };
 
 // Order of the hints decides nothing: the first platform in PLATFORMS that appears wins when several are found.
