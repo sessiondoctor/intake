@@ -20,7 +20,7 @@ const MAX_FORMS = 20;
 const MAX_FIELDS = 30;
 const MAX_FOUND = 20;
 const MAX_TEXT = 300;
-const MAX_STYLE = 2000;
+const MAX_STYLE = 1000;
 const MAX_TEXT_SCAN = 2000;
 const MAX_COLLECTORS = 8;
 const MAX_URLS = 3000;
@@ -28,6 +28,8 @@ const MAX_INLINE_SCRIPT = 8000;
 // Open elements the parser may hold at once. Beyond this the page is cut: the parser keeps its own stack of open
 // elements and is quadratic in its depth, and the closer search below is linear in it, so depth is the one cost to bound.
 export const MAX_DEPTH = 400;
+// Tags read before the page is cut. A real page has a few thousand; a page of tiny tags costs about 3 microseconds each.
+export const MAX_TAGS = 20000;
 
 const NEVER_VISIBLE = new Set(["head", "script", "style", "noscript", "template", "iframe", "object", "embed", "svg", "title", "meta", "link"]);
 const NOT_A_FIELD = new Set(["hidden", "submit", "button", "reset", "image"]);
@@ -37,21 +39,50 @@ const FIELD_TAGS = new Set(["input", "select", "textarea"]);
 const INVISIBLE_RANGES: [number, number][] = [[0xad, 0xad], [0x34f, 0x34f], [0x61c, 0x61c], [0x115f, 0x1160], [0x17b4, 0x17b5], [0x180b, 0x180e], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x206f], [0x3164, 0x3164], [0xfe00, 0xfe0f], [0xfeff, 0xfeff], [0xffa0, 0xffa0]];
 const INVISIBLE = new RegExp("[" + INVISIBLE_RANGES.map(([a, b]) => String.fromCharCode(a) + "-" + String.fromCharCode(b)).join("") + "]|" + String.fromCharCode(0xdb40) + "[" + String.fromCharCode(0xdc00) + "-" + String.fromCharCode(0xdfff) + "]|[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]", "g");
 
-const ZERO = String.raw`0(?:\.0*)?(?:px|em|rem|pt|%)?`;
-const END = String.raw`\s*(?:;|$|!)`;
+const COMMENTS = /\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\//g; // linear: no backtracking over what it has matched
 
-const HIDING_STYLE = [
-	/display\s*:\s*none/i,
-	/visibility\s*:\s*(hidden|collapse)/i,
-	/opacity\s*:\s*0(\.0*)?\s*(;|$|!)/i,
-	new RegExp(String.raw`font-size\s*:\s*${ZERO}${END}`, "i"),
-	new RegExp(String.raw`(?:^|;)\s*(?:max-)?height\s*:\s*${ZERO}${END}[^]*overflow\s*:\s*hidden|overflow\s*:\s*hidden[^]*(?:^|;)\s*(?:max-)?height\s*:\s*${ZERO}${END}`, "i"),
-	/(left|right|top|bottom|text-indent)\s*:\s*-\d{4,}/i,
-	/clip-path\s*:\s*inset\(\s*50%\s*\)/i,
-];
+// A number with a unit (or none). Only the leading number matters here.
+const num = (v: string): number => {
+	const m = /^[+-]?(?:\d+\.?\d*|\.\d+)/.exec(v);
+	return m ? Number(m[0]) : Number.NaN;
+};
 
-const zeroBox = (style: string): boolean =>
-	new RegExp(String.raw`(?:^|;)\s*width\s*:\s*${ZERO}${END}`, "i").test(style) && new RegExp(String.raw`(?:^|;)\s*height\s*:\s*${ZERO}${END}`, "i").test(style);
+// Declarations are read one at a time (split on ;, then on the first :), so no pattern ever runs over the whole style text.
+// Hiding is judged on the last value given for each property. Best effort: class rules in a stylesheet are not visible here.
+const HIDING_WORDS = /display|visib|opac|font|height|width|left|right|top|bottom|indent|clip|transform|color/i;
+
+export const hidingStyle = (style: string): boolean => {
+	if (!HIDING_WORDS.test(style)) return false; // quick exit for the common style that cannot hide anything
+	const d = new Map<string, string>();
+	for (const part of (style.includes("/*") ? style.replace(COMMENTS, "") : style).split(";")) {
+		const i = part.indexOf(":");
+		if (i > 0) d.set(part.slice(0, i).trim().toLowerCase(), part.slice(i + 1).replace(/!\s*important/i, "").trim().toLowerCase());
+	}
+	const v = (k: string) => d.get(k) ?? "";
+	const zero = (k: string) => num(v(k)) === 0;
+	const small = (k: string, limit: number) => num(v(k)) < limit;
+	const tinyFont = (): boolean => {
+		const m = /^([+-]?(?:\d+\.?\d*|\.\d+))\s*(px|pt|em|rem|%)?$/.exec(v("font-size"));
+		if (!m) return false;
+		const n = Number(m[1]);
+		return m[2] === "em" || m[2] === "rem" ? n < 0.2 : m[2] === "%" ? n < 20 : n < 2;
+	};
+	const far = (k: string) => num(v(k)) <= -500;
+	return (
+		v("display") === "none" ||
+		v("visibility") === "hidden" ||
+		v("visibility") === "collapse" ||
+		small("opacity", 0.05) ||
+		tinyFont() ||
+		((zero("height") || zero("max-height")) && v("overflow") === "hidden") ||
+		(zero("width") && zero("height")) ||
+		["left", "right", "top", "bottom", "text-indent"].some(far) ||
+		/^inset\(\s*50%/.test(v("clip-path")) ||
+		/^rect\(\s*0(px)?[\s,]+0(px)?[\s,]+0(px)?[\s,]+0/.test(v("clip")) ||
+		/^scale\(\s*0\s*\)/.test(v("transform")) ||
+		v("color") === "transparent"
+	);
+};
 
 const clean = (s: string): string => s.replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
 
@@ -68,7 +99,7 @@ const hiddenSelf = (tag: string, a: Attribs): boolean => {
 	if (tag === "input" && (attr(a, "type") ?? "").toLowerCase() === "hidden") return true;
 	const style = attr(a, "style") ?? "";
 	if (style.length > MAX_STYLE) return true; // fail closed; also keeps the style patterns off huge input
-	return style !== "" && (HIDING_STYLE.some((re) => re.test(style)) || zeroBox(style));
+	return style !== "" && hidingStyle(style);
 };
 
 const resolve = (href: string | undefined, base: string): string | null => {
@@ -144,6 +175,7 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 	const openForms: NonNullable<Entry["form"]>[] = [];
 	const links: { href: string; text: string }[] = [];
 	const seen = new Set<string>();
+	const rawSeen = new Set<string>(); // the same written link is resolved once
 	const headings: string[] = [];
 	const forms: PageFacts["forms"] = [];
 	const body: string[] = [];
@@ -157,6 +189,7 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 	let inline = "";
 	let pending = "";
 	let stopped = false;
+	let tags = 0;
 	let parser: Parser | undefined;
 
 	const flush = () => {
@@ -199,7 +232,9 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 		if (tag === "a") {
 			const scheme = /^(mailto|tel):(.*)$/i.exec(raw);
 			if (scheme) (scheme[1].toLowerCase() === "mailto" ? mailLinks : telLinks).push(clean(safeDecode(scheme[2].split("?")[0]).slice(0, 100)));
-			const href = links.length < MAX_LINKS && !raw.startsWith("#") ? resolve(raw, baseUrl) : null;
+			const again = rawSeen.has(raw);
+			if (!again && rawSeen.size < MAX_LINKS * 4) rawSeen.add(raw);
+			const href = !again && links.length < MAX_LINKS && !raw.startsWith("#") ? resolve(raw, baseUrl) : null;
 			if (href && !seen.has(href)) {
 				seen.add(href);
 				const link = { href, text: "" };
@@ -233,7 +268,7 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 		onopentag: (tag: string, a: Attribs) => {
 			if (stopped) return;
 			flush();
-			if (stack.length >= MAX_DEPTH) return stop();
+			if (stack.length >= MAX_DEPTH || ++tags > MAX_TAGS) return stop();
 			const parentHidden = stack.length > 0 && stack[stack.length - 1].hidden;
 			const self = hiddenSelf(tag, a);
 			const entry: Entry = { tag, hidden: parentHidden || self };

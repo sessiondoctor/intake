@@ -42,7 +42,7 @@ export const parseV6 = (input: string): number[] | null => {
 	return fill >= 1 ? [...head, ...Array<number>(fill).fill(0), ...tail] : null;
 };
 
-const blockedV4 = ([a, b, c]: number[]): boolean =>
+const blockedV4 = ([a, b, c, d]: number[]): boolean =>
 	a === 0 ||
 	a === 10 ||
 	a === 127 ||
@@ -52,7 +52,11 @@ const blockedV4 = ([a, b, c]: number[]): boolean =>
 	(a === 172 && b >= 16 && b <= 31) ||
 	(a === 192 && b === 168) ||
 	(a === 192 && b === 0 && c === 0) ||
-	(a === 198 && (b === 18 || b === 19));
+	(a === 198 && (b === 18 || b === 19)) ||
+	(a === 192 && b === 0 && c === 2) || // documentation ranges
+	(a === 198 && b === 51 && c === 100) ||
+	(a === 203 && b === 0 && c === 113) ||
+	(a === 168 && b === 63 && c === 129 && d === 16); // Azure WireServer
 
 const v4Of = (hi: number, lo: number): number[] => [hi >> 8, hi & 255, lo >> 8, lo & 255];
 
@@ -64,7 +68,11 @@ export const isBlockedAddress = (ip: string): boolean => {
 	const first5Zero = g.slice(0, 5).every((x) => x === 0);
 	if (first5Zero && g[5] === 0xffff) return blockedV4(v4Of(g[6], g[7]));
 	if (first5Zero) return true; // ::, ::1, and the other ::/80 forms
+	if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return blockedV4(v4Of(g[6], g[7])); // SIIT ::ffff:0:a.b.c.d
+	if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true; // local-use NAT64 64:ff9b:1::/48
 	if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return blockedV4(v4Of(g[6], g[7])); // NAT64
+	if (g[0] === 0x2001 && g[1] === 0) return true; // Teredo 2001::/32
+	if (g[0] === 0x2001 && g[1] === 0xdb8) return true; // documentation 2001:db8::/32
 	if (g[0] === 0x2002) return blockedV4(v4Of(g[1], g[2])); // 6to4
 	return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0 || (g[0] & 0xff00) === 0xff00;
 };
