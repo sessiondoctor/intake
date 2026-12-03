@@ -5,6 +5,7 @@ import { Interview } from "./components/Interview";
 import { Landing } from "./components/Landing";
 import { Results } from "./components/Results";
 import { Scan } from "./components/Scan";
+import { api } from "./logic/api";
 import { createEvent, isOwnSession, shouldSend } from "./logic/events";
 import type { EventType } from "./logic/events";
 import type { Rule } from "./logic/rules";
@@ -63,7 +64,7 @@ export const App = () => {
 	const track = useCallback(
 		(type: EventType) => {
 			if (!shouldSend(own)) return;
-			fetch("/event", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(createEvent(type, session, undefined, pack.id)), keepalive: true }).catch(() => undefined);
+			fetch(api("event"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(createEvent(type, session, undefined, pack.id)), keepalive: true }).catch(() => undefined);
 		},
 		[own, pack, session],
 	);

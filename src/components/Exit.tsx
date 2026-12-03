@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { CONSENT_VERSION, EARLY_ACCESS, consentText } from "../copy";
+import { api } from "../logic/api";
 import { toMarkdown } from "../logic/export";
 import type { Extras } from "../logic/export";
 import { isValidEmail } from "../logic/events";
@@ -37,7 +38,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 		if (!consent) return setMessage("Please tick the box to agree before sending.");
 		if (sentEmails.current.has(clean)) return setMessage("This email was already sent. Thank you.");
 		try {
-			const res = await fetch("/submit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: clean, consent: true, consentVersion: CONSENT_VERSION, session, pack: pack.id, profile, rules }) });
+			const res = await fetch(api("submit"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: clean, consent: true, consentVersion: CONSENT_VERSION, session, pack: pack.id, profile, rules }) });
 			if (!res.ok) return setMessage("Sorry, that could not be sent. Your answers are kept. Please try again.");
 			sentEmails.current.add(clean);
 			setSent(true);

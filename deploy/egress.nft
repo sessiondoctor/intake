@@ -1,0 +1,25 @@
+#!/usr/sbin/nft -f
+# Egress filter for the intake service user. The scanner fetches addresses chosen by strangers. The SSRF checks in
+# src/scan/safety.ts are the first layer; this is the second: even with a hole in the code, the kernel refuses
+# connections from this user to internal networks, loopback services, and cloud metadata.
+# Syntax check: nft -c -f egress.nft     Load: nft -f egress.nft     Persist: include it from /etc/nftables.conf
+# Replies to nginx (loopback, same uid) pass through the established rule. Change the user name if it differs.
+table inet hoodwink_intake_egress {
+	chain out {
+		type filter hook output priority 0; policy accept;
+		meta skuid != "hoodwink-intake" return
+		ct state established,related accept
+		# DNS. Ubuntu and Debian with systemd-resolved use a stub resolver on loopback (127.0.0.53). If /etc/resolv.conf
+		# names another server (for example a private 10.x address), allow exactly that address and port 53 here instead.
+		ip daddr 127.0.0.53 udp dport 53 accept
+		ip daddr 127.0.0.53 tcp dport 53 accept
+		# Internal, loopback, link-local (includes 169.254.169.254), carrier-grade NAT (includes 100.100.100.200),
+		# benchmark, multicast and reserved, and the Azure WireServer.
+		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3, 168.63.129.16 } counter drop
+		# IPv6: loopback, v4-mapped, NAT64 (both ranges), discard, Teredo, documentation, 6to4, unique local, link-local, multicast.
+		ip6 daddr { ::/128, ::1/128, ::ffff:0:0/96, 64:ff9b::/96, 64:ff9b:1::/48, 100::/64, 2001::/32, 2001:db8::/32, 2002::/16, fc00::/7, fe80::/10, ff00::/8 } counter drop
+		# The scanner speaks http and https on the standard ports only.
+		tcp dport { 80, 443 } accept
+		counter drop
+	}
+}
