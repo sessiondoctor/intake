@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { api } from "../logic/api";
 import type { ScanResult } from "../scan";
 
 type Props = { onResult: (r: Extract<ScanResult, { ok: true }>) => void; onSkip: () => void; onBack: () => void };
@@ -24,7 +25,7 @@ export const Scan = ({ onResult, onSkip, onBack }: Props) => {
 		setMessage("");
 		setBusy(true);
 		try {
-			const res = await fetch("/scan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: normalizeUrl(url) }), signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS) });
+			const res = await fetch(api("scan"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: normalizeUrl(url) }), signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS) });
 			if (!res.ok) return setMessage(failure(res.status));
 			const result = (await res.json()) as ScanResult;
 			if (result.ok) onResult(result);
