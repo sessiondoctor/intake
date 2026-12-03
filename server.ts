@@ -12,7 +12,12 @@ export const SCAN_CONCURRENCY = 4;
 export const SCAN_GLOBAL_PER_MINUTE = 60;
 const MAX_URL_LENGTH = 2048;
 
-export type ServerOptions = { port: number; dataDir: string; staticDir?: string; hostname?: string };
+export type ServerOptions = { port: number; dataDir: string; staticDir?: string; hostname?: string; bodyDeadlineMs?: number };
+
+export const BODY_DEADLINE_MS = 5000;
+export const MAX_BODY_READS = 16;
+// Seconds of silence on a connection before Bun closes it. A scan answers within 20 s, so this stays above that.
+export const IDLE_TIMEOUT_S = 30;
 
 class HttpError extends Error {
 	constructor(readonly status: number, message: string) {
@@ -67,12 +72,13 @@ const isWebUrl = (v: unknown): v is string => {
 	}
 };
 
-const readLimited = async (req: Request, max: number): Promise<string> => {
+const readLimited = async (req: Request, max: number, signal?: AbortSignal): Promise<string> => {
 	const declared = Number(req.headers.get("content-length") ?? "0");
 	if (declared > max) throw new HttpError(413, "body too large");
 	const chunks: Uint8Array[] = [];
 	let total = 0;
 	const reader = req.body?.getReader();
+	signal?.addEventListener("abort", () => void reader?.cancel().catch(() => undefined), { once: true });
 	while (reader) {
 		const { done, value } = await reader.read();
 		if (done) break;
@@ -86,8 +92,16 @@ const readLimited = async (req: Request, max: number): Promise<string> => {
 	return Buffer.concat(chunks).toString("utf8");
 };
 
-const readJson = async (req: Request): Promise<Record<string, unknown>> => {
-	const raw = await readLimited(req, MAX_BODY_BYTES);
+// The whole body must arrive within deadlineMs (408 otherwise, connection closed); the reader is cancelled so nothing stays held.
+const readJson = async (req: Request, deadlineMs: number): Promise<Record<string, unknown>> => {
+	const ctl = new AbortController();
+	const timer = setTimeout(() => ctl.abort(), deadlineMs);
+	let raw: string;
+	try {
+		raw = await Promise.race([readLimited(req, MAX_BODY_BYTES, ctl.signal), new Promise<never>((_, reject) => ctl.signal.addEventListener("abort", () => reject(new HttpError(408, "request body too slow")), { once: true }))]);
+	} finally {
+		clearTimeout(timer);
+	}
 	try {
 		const v = JSON.parse(raw);
 		if (v === null || typeof v !== "object" || Array.isArray(v)) throw new Error("not an object");
@@ -113,6 +127,8 @@ const staticFile = (staticDir: string | undefined, pathname: string): Response =
 };
 
 export const startServer = (opts: ServerOptions): { stop(): void; port: number } => {
+	const deadlineMs = opts.bodyDeadlineMs ?? BODY_DEADLINE_MS;
+	let bodyReads = 0;
 	mkdirSync(opts.dataDir, { recursive: true });
 	const append = (name: string, row: unknown) => appendFileSync(join(opts.dataDir, name), JSON.stringify(row) + "\n");
 	const seen = new Set<string>();
@@ -124,14 +140,14 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	const allowedHosts = new Set<string>(extraHosts(process.env.ALLOWED_HOSTS));
 
 	const onEvent = async (req: Request): Promise<Response> => {
-		const b = await readJson(req);
+		const b = await readJson(req, deadlineMs);
 		if (!isEventType(b.type) || typeof b.session !== "string" || b.session.length === 0 || b.session.length > 100) throw new HttpError(400, "invalid event");
 		append("events.jsonl", { type: b.type, at: typeof b.at === "number" ? b.at : Date.now(), session: b.session, pack: packOf(b.pack) });
 		return new Response(null, { status: 204 });
 	};
 
 	const onSubmit = async (req: Request): Promise<Response> => {
-		const b = await readJson(req);
+		const b = await readJson(req, deadlineMs);
 		if (b.consent !== true) throw new HttpError(400, "consent is required");
 		if (!isValidEmail(b.email)) throw new HttpError(400, "a valid email is required");
 		const email = b.email.trim().toLowerCase();
@@ -147,14 +163,26 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	// Only the url is read from the body. Loopback is never settable here (SCAN_ALLOW_LOOPBACK is read from the environment inside scanSite).
 	const onScan = async (req: Request, client: string): Promise<Response> => {
 		if (!scanLimiter.allow(client, Date.now())) return Response.json({ error: "too many scans, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
-		if (!globalLimiter.allow("all", Date.now()) || scansRunning >= SCAN_CONCURRENCY) return Response.json({ error: "the scanner is busy, try again shortly" }, { status: 503, headers: { "retry-after": "10" } });
-		// The slot is taken at the check (no await in between) and given back on every exit: bad type, bad JSON, bad URL, oversize, scan error.
+		const busy = () => Response.json({ error: "the scanner is busy, try again shortly" }, { status: 503, headers: { "retry-after": "10" } });
+		if (!globalLimiter.allow("all", Date.now())) return busy();
+		if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(415, "content type must be application/json");
+		// 1. Read and check the body first, under a deadline. A client that stalls here holds a small body-read slot for at most
+		//    deadlineMs and never a scan slot.
+		if (bodyReads >= MAX_BODY_READS) return busy();
+		bodyReads++;
+		let url: string;
+		try {
+			const b = await readJson(req, deadlineMs);
+			if (!isWebUrl(b.url)) throw new HttpError(400, "a web address (http or https) is required");
+			url = b.url;
+		} finally {
+			bodyReads--;
+		}
+		// 2. The scan slot is checked and taken with nothing awaited in between, then given back on every exit.
+		if (scansRunning >= SCAN_CONCURRENCY) return busy();
 		scansRunning++;
 		try {
-			if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(415, "content type must be application/json");
-			const b = await readJson(req);
-			if (!isWebUrl(b.url)) throw new HttpError(400, "a web address (http or https) is required");
-			return json(200, await scanSite(b.url));
+			return json(200, await scanSite(url));
 		} finally {
 			scansRunning--;
 		}
@@ -163,6 +191,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	const server = Bun.serve({
 		port: opts.port,
 		hostname: opts.hostname ?? "127.0.0.1",
+		idleTimeout: IDLE_TIMEOUT_S,
 		async fetch(req, srv) {
 			try {
 				refuseUnlessLocal(req, allowedHosts);
@@ -176,7 +205,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 				if (req.method !== "GET" && req.method !== "HEAD") return json(405, { error: "method not allowed" });
 				return staticFile(opts.staticDir, pathname);
 			} catch (e) {
-				if (e instanceof HttpError) return json(e.status, { error: e.message });
+				if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status, ...(e.status === 408 ? { headers: { connection: "close" } } : {}) });
 				return json(500, { error: "server error" });
 			}
 		},

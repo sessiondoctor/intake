@@ -423,3 +423,105 @@ describe("scan slot reservation", () => {
 	});
 });
 
+describe("slow bodies (deadline, no scan slot held)", () => {
+	afterEach(() => {
+		delete process.env.SCAN_ALLOW_LOOPBACK;
+	});
+
+	// Sends the headers now and the body after delayMs (never, when delayMs is null). Resolves with the status line code, or 0 if the server closed first.
+	const slowPost = (port: number, body: string, delayMs: number | null, extra = ""): Promise<{ status: number; closed: boolean; socket: ReturnType<typeof connect> }> =>
+		new Promise((resolve, reject) => {
+			const socket = connect(port, "127.0.0.1", () => {
+				socket.write(`POST /scan HTTP/1.1\r\nhost: localhost:${port}\r\ncontent-type: application/json\r\n${extra}content-length: ${Buffer.byteLength(body)}\r\n\r\n`);
+				if (delayMs !== null) setTimeout(() => socket.writable && socket.write(body), delayMs);
+			});
+			let data = "";
+			// a refusal that leaves the body unread keeps the connection open, so the first response line is enough
+			socket.on("data", (d) => {
+				data += d;
+				if (data.includes("\r\n\r\n")) resolve({ status: Number(data.split(" ")[1]) || 0, closed: false, socket });
+			});
+			socket.on("close", () => resolve({ status: Number(data.split(" ")[1]) || 0, closed: true, socket }));
+			socket.on("error", () => undefined);
+			if (delayMs === null) setTimeout(() => resolve({ status: 0, closed: false, socket }), 50);
+		});
+
+	const localSite = () => Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<title>Fast</title>", { headers: { "content-type": "text/html" } }) });
+
+	test("(a) four connections that send headers and then stall never prevent a normal scan from returning 200", async () => {
+		process.env.SCAN_ALLOW_LOOPBACK = "1";
+		const site = localSite();
+		const s = startServer({ port: 0, dataDir: dir, staticDir, bodyDeadlineMs: 2000 });
+		const body = JSON.stringify({ url: `http://127.0.0.1:${site.port}/` });
+		const stalled = await Promise.all(Array.from({ length: 6 }, () => slowPost(s.port, body, null)));
+		try {
+			const res = await fetch(`http://localhost:${s.port}/scan`, { method: "POST", body, headers: { "content-type": "application/json" } });
+			expect(res.status).toBe(200);
+			expect((await res.json()).ok).toBe(true);
+		} finally {
+			for (const c of stalled) c.socket.destroy();
+			s.stop();
+			site.stop(true);
+		}
+	});
+
+	test("(b) a body that arrives slower than the deadline gets 408 with the connection closed and does not consume a slot", async () => {
+		process.env.SCAN_ALLOW_LOOPBACK = "1";
+		const site = localSite();
+		const s = startServer({ port: 0, dataDir: dir, staticDir, bodyDeadlineMs: 300 });
+		const body = JSON.stringify({ url: `http://127.0.0.1:${site.port}/` });
+		try {
+			const started = performance.now();
+			const slow = await slowPost(s.port, body, 1500);
+			expect(slow.status).toBe(408);
+			await Bun.sleep(200);
+			expect(slow.socket.destroyed).toBe(true);
+			expect(performance.now() - started).toBeLessThan(1400);
+			// more stalled bodies than the scan cap, all timed out: every slot is free afterwards
+			const many = await Promise.all(Array.from({ length: 6 }, () => slowPost(s.port, body, 1500)));
+			expect(many.map((m) => m.status)).toEqual([408, 408, 408, 408, 408, 408]);
+			const ok = await fetch(`http://localhost:${s.port}/scan`, { method: "POST", body, headers: { "content-type": "application/json" } });
+			expect(ok.status).toBe(200);
+		} finally {
+			s.stop();
+			site.stop(true);
+		}
+	});
+
+	test("a slow body on /event and /submit also gets 408", async () => {
+		const s = startServer({ port: 0, dataDir: dir, staticDir, bodyDeadlineMs: 300 });
+		try {
+			for (const path of ["/event", "/submit"]) {
+				const status = await new Promise<number>((resolve) => {
+					const socket = connect(s.port, "127.0.0.1", () => socket.write(`POST ${path} HTTP/1.1\r\nhost: localhost:${s.port}\r\ncontent-type: application/json\r\ncontent-length: 50\r\n\r\n{`));
+					let data = "";
+					socket.on("data", (d) => (data += d));
+					socket.on("close", () => resolve(Number(data.split(" ")[1])));
+					socket.on("error", () => undefined);
+				});
+				expect([path, status]).toEqual([path, 408]);
+			}
+		} finally {
+			s.stop();
+		}
+	});
+
+	test("more stalled body reads than the body-read cap get 503 and free up again", async () => {
+		process.env.TRUST_PROXY = "1";
+		const s = startServer({ port: 0, dataDir: dir, staticDir, bodyDeadlineMs: 800 });
+		try {
+			const calls = Array.from({ length: 20 }, (_, i) => slowPost(s.port, JSON.stringify({ url: "http://a.example/" }), 2000, `x-forwarded-for: 198.51.100.${i}\r\n`));
+			const results = await Promise.all(calls);
+			for (const r of results) r.socket.destroy();
+			const statuses = results.map((c) => c.status);
+			expect(statuses.filter((x) => x === 408).length).toBe(16);
+			expect(statuses.filter((x) => x === 503).length).toBe(4);
+			const ok = await fetch(`http://localhost:${s.port}/scan`, { method: "POST", body: JSON.stringify({ url: "nope" }), headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.1" } });
+			expect(ok.status).toBe(400);
+		} finally {
+			delete process.env.TRUST_PROXY;
+			s.stop();
+		}
+	});
+});
+
