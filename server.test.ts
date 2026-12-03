@@ -354,3 +354,72 @@ describe("scan limits (clients, proxy header, concurrency, global cap)", () => {
 	});
 });
 
+describe("scan slot reservation", () => {
+	afterEach(() => {
+		delete process.env.SCAN_ALLOW_LOOPBACK;
+	});
+
+	test("no more than the cap run at once even when the bodies arrive slowly, extra requests get 503, and the counter returns to zero", async () => {
+		process.env.SCAN_ALLOW_LOOPBACK = "1";
+		let running = 0;
+		let peak = 0;
+		const slow = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			fetch: async (req) => {
+				if (new URL(req.url).pathname === "/") {
+					running++;
+					peak = Math.max(peak, running);
+					await Bun.sleep(500);
+					running--;
+				}
+				return new Response("<title>Slow</title>", { headers: { "content-type": "text/html" } });
+			},
+		});
+		try {
+			const body = JSON.stringify({ url: `http://127.0.0.1:${slow.port}/` });
+			const fire = () => fetch(url("/scan"), { method: "POST", body, headers: { "content-type": "application/json" } });
+			// headers first, body 250 ms later: every request passes the slot check before any body is read
+			const late = Array.from(
+				{ length: 8 },
+				() =>
+					new Promise<{ status: number }>((resolve, reject) => {
+						const socket = connect(server.port, "127.0.0.1", () => {
+							socket.write(`POST /scan HTTP/1.1\r\nhost: localhost:${server.port}\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n`);
+							setTimeout(() => socket.write(body), 250);
+						});
+						let data = "";
+						socket.on("data", (d) => (data += d));
+						socket.on("close", () => resolve({ status: Number(data.split(" ")[1]) }));
+						socket.on("error", reject);
+					}),
+			);
+			const statuses = (await Promise.all(late)).map((r) => r.status).sort();
+			expect(statuses.filter((s) => s === 200).length).toBe(4);
+			expect(statuses.filter((s) => s === 503).length).toBe(4);
+			expect(peak).toBeLessThanOrEqual(4);
+			expect((await fire()).status).toBe(200);
+		} finally {
+			slow.stop(true);
+		}
+	});
+
+	test("the slot is given back on every early exit (bad type, bad JSON, bad URL, oversize, failed scan)", async () => {
+		const send = (body: string, type = "application/json") => fetch(url("/scan"), { method: "POST", body, headers: { "content-type": type } });
+		const statuses: number[] = [];
+		for (let i = 0; i < 2; i++) {
+			statuses.push((await send("{}", "text/plain")).status, (await send("{nope")).status, (await send(JSON.stringify({ url: "nope" }))).status, (await send(JSON.stringify({ url: "http://a.example/" + "x".repeat(25000) }))).status);
+		}
+		expect(statuses).toEqual([415, 400, 400, 413, 415, 400, 400, 413]);
+		// 12 early exits would have used up a cap of 4 if slots leaked; the global per-minute cap (60) is not reached, the per-client cap (10) is, so check on a fresh server
+		const fresh = startServer({ port: 0, dataDir: dir, staticDir });
+		try {
+			for (let i = 0; i < 9; i++) expect((await fetch(`http://localhost:${fresh.port}/scan`, { method: "POST", body: "{nope", headers: { "content-type": "application/json" } })).status).toBe(400);
+			const ok = await fetch(`http://localhost:${fresh.port}/scan`, { method: "POST", body: JSON.stringify({ url: "http://127.0.0.1:1/" }), headers: { "content-type": "application/json" } });
+			expect(ok.status).toBe(200);
+		} finally {
+			fresh.stop();
+		}
+	});
+});
+
