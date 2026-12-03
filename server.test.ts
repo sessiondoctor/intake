@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { startServer } from "./server";
+import { CONSENT_VERSION } from "./src/copy";
 import { buildFindings } from "./src/scan/findings";
 
 let dir: string;
@@ -57,13 +58,13 @@ describe("server", () => {
 	});
 
 	test("POST /submit with a bad email returns 400", async () => {
-		const res = await post("/submit", JSON.stringify({ email: "nope", consent: true, session: "s1" }));
+		const res = await post("/submit", JSON.stringify({ email: "nope", consent: true, consentVersion: CONSENT_VERSION, session: "s1" }));
 		expect(res.status).toBe(400);
 		expect(lines("submissions.jsonl").length).toBe(0);
 	});
 
 	test("POST /submit with consent writes one line", async () => {
-		const body = { email: "Owner@Example.com", consent: true, session: "s1", profile: { name: "Joe" }, rules: [{ id: "x" }] };
+		const body = { email: "Owner@Example.com", consent: true, consentVersion: CONSENT_VERSION, session: "s1", profile: { name: "Joe" }, rules: [{ id: "x" }] };
 		const res = await post("/submit", JSON.stringify(body));
 		expect(res.status).toBe(200);
 		const l = lines("submissions.jsonl");
@@ -76,7 +77,7 @@ describe("server", () => {
 	});
 
 	test("a second submit with the same email and session is ignored", async () => {
-		const body = JSON.stringify({ email: "a@b.co", consent: true, session: "s1" });
+		const body = JSON.stringify({ email: "a@b.co", consent: true, consentVersion: CONSENT_VERSION, session: "s1" });
 		await post("/submit", body);
 		const res = await post("/submit", body);
 		expect(res.status).toBe(200);
@@ -126,10 +127,10 @@ describe("server", () => {
 	});
 
 	test("POST /submit stores the pack id and refuses an unknown pack", async () => {
-		const ok = await post("/submit", JSON.stringify({ email: "a@b.co", consent: true, session: "s4", pack: "contractor" }));
+		const ok = await post("/submit", JSON.stringify({ email: "a@b.co", consent: true, consentVersion: CONSENT_VERSION, session: "s4", pack: "contractor" }));
 		expect(ok.status).toBe(200);
 		expect(JSON.parse(lines("submissions.jsonl")[0]).pack).toBe("contractor");
-		const bad = await post("/submit", JSON.stringify({ email: "c@d.co", consent: true, session: "s5", pack: "plumber" }));
+		const bad = await post("/submit", JSON.stringify({ email: "c@d.co", consent: true, consentVersion: CONSENT_VERSION, session: "s5", pack: "plumber" }));
 		expect(bad.status).toBe(400);
 		expect(lines("submissions.jsonl").length).toBe(1);
 	});
@@ -236,7 +237,7 @@ const rawStatus = (port: number, method: string, path: string, headers: Record<s
 describe("request guards (Host and Origin)", () => {
 	const JSON_TYPE = { "content-type": "application/json" };
 	const event = JSON.stringify({ type: "started", session: "s1" });
-	const submit = JSON.stringify({ email: "a@b.co", consent: true, session: "s1" });
+	const submit = JSON.stringify({ email: "a@b.co", consent: true, consentVersion: CONSENT_VERSION, session: "s1" });
 	const scanBody = JSON.stringify({ url: "nope" });
 	const routes = (): [string, string, string][] => [
 		["POST", "/event", event],

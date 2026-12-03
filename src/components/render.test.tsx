@@ -36,3 +36,18 @@ describe("scan components render", () => {
 		expect(normalizeUrl("")).toBe("");
 	});
 });
+
+describe("shared tablet wording", () => {
+	test("the address field and the email field turn autocomplete off, and Exit says where the download goes and that sending needs a contact", async () => {
+		const { Exit } = await import("./Exit");
+		const { site } = await import("../packs/site");
+		const scan = renderToString(<Scan onResult={() => undefined} onSkip={() => undefined} onBack={() => undefined} />);
+		expect(scan).toContain('autoComplete="off"');
+		const exit = renderToString(<Exit pack={site} profile={site.buildProfile({})} rules={[]} session="s1" track={() => undefined} onBack={() => undefined} onNextCustomer={() => undefined} />);
+		expect(exit).toContain('autoComplete="off"');
+		expect(exit).not.toContain('autoComplete="email"');
+		expect(exit).toContain("Downloads folder");
+		expect(exit).toContain("PLACEHOLDER");
+		expect(exit).toContain("Next customer");
+	});
+});

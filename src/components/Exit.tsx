@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { CONSENT_TEXT, EARLY_ACCESS } from "../copy";
+import { CONSENT_VERSION, EARLY_ACCESS, consentText } from "../copy";
 import { toMarkdown } from "../logic/export";
 import type { Extras } from "../logic/export";
 import { isValidEmail } from "../logic/events";
@@ -11,6 +11,8 @@ import type { Pack } from "../packs/types";
 type Props = { pack: Pack; profile: Profile; rules: Rule[]; session: string; track: (t: EventType) => void; onBack: () => void; extras?: Extras; onNextCustomer?: () => void };
 
 const CALL_URL: string | undefined = import.meta.env.VITE_CALL_URL || undefined;
+// Where a person writes to ask for deletion. Set VITE_CONTACT_EMAIL before bun run build; until then sending is switched off.
+const CONTACT_EMAIL: string | undefined = import.meta.env.VITE_CONTACT_EMAIL || undefined;
 
 export const download = (name: string, markdown: string): void => {
 	const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
@@ -35,7 +37,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 		if (!consent) return setMessage("Please tick the box to agree before sending.");
 		if (sentEmails.current.has(clean)) return setMessage("This email was already sent. Thank you.");
 		try {
-			const res = await fetch("/submit", { method: "POST", body: JSON.stringify({ email: clean, consent: true, session, pack: pack.id, profile, rules }) });
+			const res = await fetch("/submit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: clean, consent: true, consentVersion: CONSENT_VERSION, session, pack: pack.id, profile, rules }) });
 			if (!res.ok) return setMessage("Sorry, that could not be sent. Your answers are kept. Please try again.");
 			sentEmails.current.add(clean);
 			setSent(true);
@@ -53,17 +55,19 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 			<button className="primary" type="button" onClick={() => download(pack.scan ? "site-profile-and-rules.md" : "business-profile-and-rules.md", toMarkdown(profile, rules, extras))}>
 				Download profile and rules
 			</button>
+			<p className="small">The file is saved in this device's Downloads folder. It stays there after Next customer. Delete it from Downloads if the device is shared.</p>
 			<h2>Join the waitlist (optional)</h2>
 			<form onSubmit={submit} noValidate>
 				<label>
 					Email address
-					<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={sent} />
+					<input type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} disabled={sent} />
 				</label>
 				<label className="option">
 					<input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} disabled={sent} />
-					<span>{CONSENT_TEXT}</span>
+					<span>{consentText(CONTACT_EMAIL)}</span>
 				</label>
-				<button className="primary" type="submit" disabled={sent}>
+				{!CONTACT_EMAIL && <p className="placeholder">Deletion contact: PLACEHOLDER, not set yet (set VITE_CONTACT_EMAIL). Sending is off until it is set.</p>}
+				<button className="primary" type="submit" disabled={sent || !CONTACT_EMAIL}>
 					Send
 				</button>
 				<p className="small" role="status" aria-live="polite">

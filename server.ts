@@ -1,8 +1,10 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
+import { CONSENT_VERSION } from "./src/copy";
 import { isEventType, isValidEmail } from "./src/logic/events";
 import { clientKey, createRateLimiter } from "./src/logic/ratelimit";
 import { DEFAULT_PACK_ID, isPackId } from "./src/packs";
+import { cleanProfile, cleanRules, clampAt, isSession, rememberBounded } from "./src/logic/validate";
 import { scanSite } from "./src/scan";
 
 export const MAX_BODY_BYTES = 20 * 1024;
@@ -12,7 +14,18 @@ export const SCAN_CONCURRENCY = 4;
 export const SCAN_GLOBAL_PER_MINUTE = 60;
 const MAX_URL_LENGTH = 2048;
 
-export type ServerOptions = { port: number; dataDir: string; staticDir?: string; hostname?: string; bodyDeadlineMs?: number };
+export type ServerOptions = { port: number; dataDir: string; staticDir?: string; hostname?: string; bodyDeadlineMs?: number; maxFileBytes?: number };
+
+export const EVENT_LIMIT = 120;
+export const SUBMIT_LIMIT = 10;
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_SEEN = 10000;
+
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+	"content-security-policy": "default-src 'self'; frame-ancestors 'none'",
+	"x-content-type-options": "nosniff",
+	"referrer-policy": "no-referrer",
+};
 
 export const BODY_DEADLINE_MS = 5000;
 export const MAX_BODY_READS = 16;
@@ -111,6 +124,17 @@ const readJson = async (req: Request, deadlineMs: number): Promise<Record<string
 	}
 };
 
+// Every response, whatever made it, carries the same headers.
+const secure = (res: Response): Response => {
+	const headers = new Headers(res.headers);
+	for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
+	return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+};
+
+const requireJson = (req: Request): void => {
+	if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(415, "content type must be application/json");
+};
+
 const staticFile = (staticDir: string | undefined, pathname: string): Response => {
 	if (!staticDir) return json(404, { error: "not found" });
 	const root = resolve(staticDir);
@@ -122,16 +146,38 @@ const staticFile = (staticDir: string | undefined, pathname: string): Response =
 	}
 	const target = resolve(root, "." + normalize(rel === "/" ? "/index.html" : rel));
 	if (target !== root && !target.startsWith(root + sep)) return json(404, { error: "not found" });
-	const file = Bun.file(target);
-	return file.size > 0 ? new Response(file) : json(404, { error: "not found" });
+	if (rel.includes(":")) return json(404, { error: "not found" }); // Windows stream names such as index.html::$DATA
+	// Only regular, non-empty files: a directory would fail while streaming, after any error handling has returned.
+	const info = statSync(target, { throwIfNoEntry: false });
+	return info?.isFile() && info.size > 0 ? new Response(Bun.file(target)) : json(404, { error: "not found" });
 };
 
 export const startServer = (opts: ServerOptions): { stop(): void; port: number } => {
 	const deadlineMs = opts.bodyDeadlineMs ?? BODY_DEADLINE_MS;
 	let bodyReads = 0;
 	mkdirSync(opts.dataDir, { recursive: true });
-	const append = (name: string, row: unknown) => appendFileSync(join(opts.dataDir, name), JSON.stringify(row) + "\n");
+	const maxFileBytes = opts.maxFileBytes ?? MAX_FILE_BYTES;
+	const append = (name: string, row: unknown) => {
+		const file = join(opts.dataDir, name);
+		if (existsSync(file) && statSync(file).size >= maxFileBytes) throw new HttpError(507, "storage for this data file is full; the operator must archive it");
+		appendFileSync(file, JSON.stringify(row) + "\n");
+	};
+	// Duplicate check for submissions: bounded in memory, rebuilt from the file at start so a restart does not forget.
 	const seen = new Set<string>();
+	const submissionsFile = join(opts.dataDir, "submissions.jsonl");
+	if (existsSync(submissionsFile)) {
+		for (const line of readFileSync(submissionsFile, "utf8").split("\n")) {
+			try {
+				const row = JSON.parse(line);
+				if (typeof row.email === "string") rememberBounded(seen, `${row.session ?? ""}|${row.email}`, MAX_SEEN);
+			} catch {
+				// a damaged line is skipped
+			}
+		}
+	}
+	const eventLimiter = createRateLimiter(EVENT_LIMIT, SCAN_WINDOW_MS);
+	const submitLimiter = createRateLimiter(SUBMIT_LIMIT, SCAN_WINDOW_MS);
+	const tooMany = () => Response.json({ error: "too many requests, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
 	const scanLimiter = createRateLimiter(SCAN_LIMIT, SCAN_WINDOW_MS);
 	const globalLimiter = createRateLimiter(SCAN_GLOBAL_PER_MINUTE, SCAN_WINDOW_MS, 1);
 	let scansRunning = 0;
@@ -139,24 +185,33 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	// on its own: a rebinding page controls it, so it must match this fixed list.
 	const allowedHosts = new Set<string>(extraHosts(process.env.ALLOWED_HOSTS));
 
-	const onEvent = async (req: Request): Promise<Response> => {
+	const onEvent = async (req: Request, client: string): Promise<Response> => {
+		if (!eventLimiter.allow(client, Date.now())) return tooMany();
+		requireJson(req);
 		const b = await readJson(req, deadlineMs);
-		if (!isEventType(b.type) || typeof b.session !== "string" || b.session.length === 0 || b.session.length > 100) throw new HttpError(400, "invalid event");
-		append("events.jsonl", { type: b.type, at: typeof b.at === "number" ? b.at : Date.now(), session: b.session, pack: packOf(b.pack) });
+		if (!isEventType(b.type) || !isSession(b.session)) throw new HttpError(400, "invalid event");
+		append("events.jsonl", { type: b.type, at: clampAt(b.at, Date.now()), session: b.session, pack: packOf(b.pack) });
 		return new Response(null, { status: 204 });
 	};
 
-	const onSubmit = async (req: Request): Promise<Response> => {
+	const onSubmit = async (req: Request, client: string): Promise<Response> => {
+		if (!submitLimiter.allow(client, Date.now())) return tooMany();
+		requireJson(req);
 		const b = await readJson(req, deadlineMs);
 		if (b.consent !== true) throw new HttpError(400, "consent is required");
+		if (b.consentVersion !== CONSENT_VERSION) throw new HttpError(400, "the consent wording has changed; reload the page and agree again");
 		if (!isValidEmail(b.email)) throw new HttpError(400, "a valid email is required");
 		const email = b.email.trim().toLowerCase();
-		const session = typeof b.session === "string" ? b.session.slice(0, 100) : "";
+		if (b.session !== undefined && !isSession(b.session)) throw new HttpError(400, "invalid session");
+		const session = b.session ?? "";
 		const pack = packOf(b.pack);
+		const profile = b.profile === undefined || b.profile === null ? null : cleanProfile(b.profile);
+		const rules = b.rules === undefined || b.rules === null ? null : cleanRules(b.rules);
+		if ((b.profile !== undefined && b.profile !== null && profile === null) || (b.rules !== undefined && b.rules !== null && rules === null)) throw new HttpError(400, "invalid profile or rules");
 		const key = `${session}|${email}`;
 		if (seen.has(key)) return json(200, { ok: true, duplicate: true });
-		seen.add(key);
-		append("submissions.jsonl", { email, consent: true, session, pack, at: Date.now(), profile: b.profile ?? null, rules: b.rules ?? null });
+		append("submissions.jsonl", { email, consent: true, consentVersion: CONSENT_VERSION, session, pack, at: Date.now(), profile, rules });
+		rememberBounded(seen, key, MAX_SEEN);
 		return json(200, { ok: true });
 	};
 
@@ -165,7 +220,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 		if (!scanLimiter.allow(client, Date.now())) return Response.json({ error: "too many scans, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
 		const busy = () => Response.json({ error: "the scanner is busy, try again shortly" }, { status: 503, headers: { "retry-after": "10" } });
 		if (!globalLimiter.allow("all", Date.now())) return busy();
-		if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(415, "content type must be application/json");
+		requireJson(req);
 		// 1. Read and check the body first, under a deadline. A client that stalls here holds a small body-read slot for at most
 		//    deadlineMs and never a scan slot.
 		if (bodyReads >= MAX_BODY_READS) return busy();
@@ -188,26 +243,34 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 		}
 	};
 
+	const answer = async (req: Request, srv: { requestIP: (r: Request) => { address: string } | null }): Promise<Response> => {
+		try {
+			refuseUnlessLocal(req, allowedHosts);
+			const { pathname } = new URL(req.url);
+			const post = req.method === "POST";
+			if (pathname === "/event" || pathname === "/submit" || pathname === "/scan") {
+				if (!post) return json(405, { error: "method not allowed" });
+				const client = clientOf(req, srv.requestIP(req)?.address);
+				if (pathname === "/scan") return await onScan(req, client);
+				return pathname === "/event" ? await onEvent(req, client) : await onSubmit(req, client);
+			}
+			if (req.method !== "GET" && req.method !== "HEAD") return json(405, { error: "method not allowed" });
+			return staticFile(opts.staticDir, pathname);
+		} catch (e) {
+			if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status, ...(e.status === 408 ? { headers: { connection: "close" } } : {}) });
+			return json(500, { error: "server error" });
+		}
+	};
+
 	const server = Bun.serve({
 		port: opts.port,
 		hostname: opts.hostname ?? "127.0.0.1",
 		idleTimeout: IDLE_TIMEOUT_S,
+		development: false,
+		// Bun's own error page names the working directory; this answer does not.
+		error: () => secure(Response.json({ error: "server error" }, { status: 500 })),
 		async fetch(req, srv) {
-			try {
-				refuseUnlessLocal(req, allowedHosts);
-				const { pathname } = new URL(req.url);
-				const post = req.method === "POST";
-				if (pathname === "/event" || pathname === "/submit" || pathname === "/scan") {
-					if (!post) return json(405, { error: "method not allowed" });
-					if (pathname === "/scan") return await onScan(req, clientOf(req, srv.requestIP(req)?.address));
-					return pathname === "/event" ? await onEvent(req) : await onSubmit(req);
-				}
-				if (req.method !== "GET" && req.method !== "HEAD") return json(405, { error: "method not allowed" });
-				return staticFile(opts.staticDir, pathname);
-			} catch (e) {
-				if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status, ...(e.status === 408 ? { headers: { connection: "close" } } : {}) });
-				return json(500, { error: "server error" });
-			}
+			return secure(await answer(req, srv));
 		},
 	});
 

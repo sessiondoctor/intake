@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { IDLE_LIMIT_MS, resetAll, resetApplies, shouldReset } from "./kiosk";
+import { IDLE_LIMIT_MS, keysToClear, resetAll, resetApplies, shouldReset } from "./kiosk";
 
 describe("shouldReset", () => {
 	test("shouldReset is false before the limit and true after", () => {
@@ -55,5 +55,13 @@ describe("resetApplies", () => {
 		expect(resetApplies("landing", false, true)).toBe(true);
 		expect(resetApplies("landing", true, true)).toBe(true);
 		for (const stage of ["scan", "findings", "interview", "results", "exit"]) expect([stage, resetApplies(stage, false, false)]).toEqual([stage, true]);
+	});
+});
+
+describe("keysToClear", () => {
+	test("keysToClear picks every intake key of every pack, the scan keys, and the own flag, and nothing else", () => {
+		const keys = ["intake-v1", "intake-v1-contractor", "intake-v1-site", "intake-v1-site-scan", "own", "theme", "other-app", "owner", "intake-v2"];
+		expect(keysToClear(keys)).toEqual(["intake-v1", "intake-v1-contractor", "intake-v1-site", "intake-v1-site-scan", "own"]);
+		expect(keysToClear([])).toEqual([]);
 	});
 });
