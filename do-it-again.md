@@ -23,3 +23,16 @@ bun x tsc --noEmit
 data/events.jsonl        funnel events (started, completed, rule_*, email_given, call_clicked), each with pack id
 data/submissions.jsonl   consented email submissions with pack id, profile and rules
 data/ is gitignored. Own sessions: open the page with ?own=1 or set localStorage own=1; no events are sent.
+
+## Site onboarding (scan)
+Open ?pack=site. The scan runs on the server: POST /scan with the url in a JSON body (content-type application/json).
+Limits: 11 pages, 1 MiB per page, 3 redirects, 8 s per request, 20 s total, http and https on ports 80 and 443, 10 scans per minute per client, 4 scans at once, 60 per minute overall.
+Env: SCAN_ALLOW_LOOPBACK=1 allows loopback targets (dogfood only, never a request setting); ALLOWED_HOSTS=name1,name2:port adds Host values (the server answers only to localhost, 127.0.0.1, [::1] with its port otherwise); TRUST_PROXY=1 reads the client from the last X-Forwarded-For entry (only behind your own proxy).
+Dogfood a local site:
+  bun run build
+  bun run C:/path/to/a/static-server.ts <folder> 4555     (any static server on 127.0.0.1:4555, for example Bun.serve over a folder)
+  SCAN_ALLOW_LOOPBACK=1 PORT=3111 bun run start
+  curl -X POST http://localhost:3111/scan -H "content-type: application/json" -d '{"url":"http://127.0.0.1:4555/"}'
+  open http://localhost:3111/?pack=site and scan http://127.0.0.1:4555/
+Tablet: idle 120 s resets everything; the Next customer button clears answers, findings, and stored data.
+bun test, bun x tsc --noEmit, bun run build must all pass.

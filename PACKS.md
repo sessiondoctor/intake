@@ -36,3 +36,25 @@ No browser check was done. Time to review wording with the owner is not included
 - Parse guard: pages are read with a streaming tokenizer (htmlparser2), not a tree builder. The parser keeps its own stack of open elements; the scan mirrors it from the parser's own open and close events (no second opinion that could differ) and cuts the page when more than 400 elements are open at once (MAX_DEPTH in src/scan/parse.ts). Depth is the only cost that grows faster than the input, so a 1 MiB page of nesting tricks (div-span-closer chains, stray closers, long li, p, td chains, tag floods) parses in under 200 ms in the tests. Replaced an earlier pre-scan guard that could be bypassed (stray closers, uncounted li and p, a different pop rule than the real parser).
 - Other parse guards: email search walks out from each at-sign with fixed limits (no whole-text regex), inline styles over 2000 characters count as hidden, text collected per element is capped.
 - DNS rebinding is closed: each hop resolves the name once (src/scan/safety.ts resolveSafe), checks every returned address, and connects with node:http or node:https to the first checked address through a lookup that returns only that address. The Host header and the TLS server name stay the original name, so certificates are checked against it (tested over https with a local test certificate in src/scan/fixtures, test-only key). Redirect hops and extra pages repeat the same steps. Compressed bodies (gzip, deflate, br) are decoded with the byte cap applied to decoded bytes.
+
+## Site pack (pack id site, ?pack=site)
+Flow: Landing, Scan (address; or continue without a scan), Findings review (correct, fix, ignore), 13 questions, Results (profile, rules, access checklist), Exit (download includes findings and checklist; Next customer clears the tablet). Idle for 120 s resets the tablet, also on the landing screen when saved data exists. Going back to the landing screen clears the entry in this pack.
+Questions: name; platform (WordPress, Shopify, Wix, Squarespace, hand-built, not sure); who controls the account; what changes most (6 kinds); biggest price change percent (default 10); how fast approved changes go live; legal text or footer never without approval; contact details or forms never without approval; who approves; anything else that must never happen; scenarios: new page, price change, banner.
+Rules: price changes above N percent need approval (always); every price change needs approval (unless the price scenario is auto); legal and footer text never changed without approved text (always); forms and contact details need approval (always); new pages need approval (unless auto); navigation changes need approval (always); promotion banners need approval (unless auto); the owner's own rule.
+Not data-only again: the site pack needed a scan step in App, a pack flag (scan), per-pack question range and required ids in the shared pack test, and an extras argument in the export.
+
+## Safety tests that exist (scan)
+src/scan/safety.test.ts: blocked ranges, alternate IP encodings, credentials, schemes, ports, loopback opt-in, resolveSafe, portAllowed.
+src/scan/index.test.ts: redirect to blocked addresses, redirect limit, byte cap, endless stream, compression bomb, timeouts, loopback refusal, address pinning with a fake resolver (public plus loopback answers, per-hop recheck, blocked redirect names), https certificate check against the original name.
+src/scan/parse.test.ts: hidden text, invisible Unicode, 1 MiB nesting tricks under 1 s, over 50,000 tags, depth cut, hostile text.
+server.test.ts: bad URL 400, loopback refusal over HTTP, loopback not settable by the request, hostile Host and foreign, null, unparsable Origin 403, ALLOWED_HOSTS, rate limit, forged X-Forwarded-For, /64 grouping, concurrency 503, global cap 503.
+
+## Known residual risks
+- Hosted use needs an egress filter as a second layer; this scan is meant for local use.
+- Class-based hiding (CSS classes such as sr-only or a stylesheet hiding a honeypot field) cannot be seen without CSS, so such text or fields can appear as findings. Example: the dogfood run listed a company field in the Lucid form.
+- Pages with a script-built DOM show nothing (no headless browser).
+- Pages deeper than 400 open elements are cut at that point; one link list is capped at 500 links.
+- A hostile site can still show misleading visible text; findings are proposals the owner confirms.
+- HTTP requests with Host or Origin not on the list are refused; a custom local name needs ALLOWED_HOSTS.
+- Findings and the checklist are not stored by the server (the waitlist submission carries profile and rules only).
+- No visual or browser check was done; the components are rendered to HTML in tests and the endpoints were driven with curl.
