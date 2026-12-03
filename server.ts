@@ -148,11 +148,12 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	const onScan = async (req: Request, client: string): Promise<Response> => {
 		if (!scanLimiter.allow(client, Date.now())) return Response.json({ error: "too many scans, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
 		if (!globalLimiter.allow("all", Date.now()) || scansRunning >= SCAN_CONCURRENCY) return Response.json({ error: "the scanner is busy, try again shortly" }, { status: 503, headers: { "retry-after": "10" } });
-		if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(415, "content type must be application/json");
-		const b = await readJson(req);
-		if (!isWebUrl(b.url)) throw new HttpError(400, "a web address (http or https) is required");
+		// The slot is taken at the check (no await in between) and given back on every exit: bad type, bad JSON, bad URL, oversize, scan error.
 		scansRunning++;
 		try {
+			if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(415, "content type must be application/json");
+			const b = await readJson(req);
+			if (!isWebUrl(b.url)) throw new HttpError(400, "a web address (http or https) is required");
 			return json(200, await scanSite(b.url));
 		} finally {
 			scansRunning--;
