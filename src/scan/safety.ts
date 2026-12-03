@@ -14,7 +14,7 @@ const parseV4 = (s: string): number[] | null => {
 	return parts.every((n) => n >= 0 && n <= 255) ? parts : null;
 };
 
-const parseV6 = (input: string): number[] | null => {
+export const parseV6 = (input: string): number[] | null => {
 	const s = input.split("%")[0];
 	if (!/^[0-9a-fA-F:.]+$/.test(s) || !s.includes(":")) return null;
 	const halves = s.split("::");

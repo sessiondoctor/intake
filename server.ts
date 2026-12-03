@@ -1,13 +1,15 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import { isEventType, isValidEmail } from "./src/logic/events";
-import { createRateLimiter } from "./src/logic/ratelimit";
+import { clientKey, createRateLimiter } from "./src/logic/ratelimit";
 import { DEFAULT_PACK_ID, isPackId } from "./src/packs";
 import { scanSite } from "./src/scan";
 
 export const MAX_BODY_BYTES = 20 * 1024;
 export const SCAN_LIMIT = 10;
 export const SCAN_WINDOW_MS = 60 * 1000;
+export const SCAN_CONCURRENCY = 4;
+export const SCAN_GLOBAL_PER_MINUTE = 60;
 const MAX_URL_LENGTH = 2048;
 
 export type ServerOptions = { port: number; dataDir: string; staticDir?: string; hostname?: string };
@@ -25,6 +27,35 @@ const packOf = (v: unknown): string => {
 };
 
 const json = (status: number, body: unknown): Response => Response.json(body, { status });
+
+const LOCAL_NAMES = ["localhost", "127.0.0.1", "[::1]"];
+
+const extraHosts = (v: string | undefined): string[] =>
+	(v ?? "")
+		.split(",")
+		.map((h) => h.trim().toLowerCase())
+		.filter((h) => h !== "");
+
+// Every request: the Host header must be on the list; an Origin, when present, must parse, must not be "null", and must be on the list.
+export const refuseUnlessLocal = (req: Request, allowed: ReadonlySet<string>): void => {
+	if (!allowed.has((req.headers.get("host") ?? "").toLowerCase())) throw new HttpError(403, "host not allowed");
+	const origin = req.headers.get("origin");
+	if (origin === null) return;
+	let host: string;
+	try {
+		host = new URL(origin).host.toLowerCase();
+	} catch {
+		throw new HttpError(403, "origin not allowed");
+	}
+	if (origin === "null" || !allowed.has(host)) throw new HttpError(403, "origin not allowed");
+};
+
+// The socket address, unless the server is explicitly run behind a proxy (TRUST_PROXY=1): then the last
+// X-Forwarded-For entry, which is the one the proxy itself added. Always grouped (IPv6 by /64).
+const clientOf = (req: Request, socketAddress: string | undefined): string => {
+	const forwarded = process.env.TRUST_PROXY === "1" ? (req.headers.get("x-forwarded-for") ?? "").split(",").pop()?.trim() : undefined;
+	return clientKey(forwarded || socketAddress || "unknown");
+};
 
 const isWebUrl = (v: unknown): v is string => {
 	if (typeof v !== "string" || v.trim() === "" || v.length > MAX_URL_LENGTH) return false;
@@ -86,6 +117,11 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	const append = (name: string, row: unknown) => appendFileSync(join(opts.dataDir, name), JSON.stringify(row) + "\n");
 	const seen = new Set<string>();
 	const scanLimiter = createRateLimiter(SCAN_LIMIT, SCAN_WINDOW_MS);
+	const globalLimiter = createRateLimiter(SCAN_GLOBAL_PER_MINUTE, SCAN_WINDOW_MS, 1);
+	let scansRunning = 0;
+	// Host values this server answers to. Filled once the port is known. The Host header of a request is never trusted
+	// on its own: a rebinding page controls it, so it must match this fixed list.
+	const allowedHosts = new Set<string>(extraHosts(process.env.ALLOWED_HOSTS));
 
 	const onEvent = async (req: Request): Promise<Response> => {
 		const b = await readJson(req);
@@ -111,12 +147,16 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	// Only the url is read from the body. Loopback is never settable here (SCAN_ALLOW_LOOPBACK is read from the environment inside scanSite).
 	const onScan = async (req: Request, client: string): Promise<Response> => {
 		if (!scanLimiter.allow(client, Date.now())) return Response.json({ error: "too many scans, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
-		const origin = req.headers.get("origin");
-		if (origin !== null && new URL(origin).host !== req.headers.get("host")) throw new HttpError(403, "cross-origin request refused");
+		if (!globalLimiter.allow("all", Date.now()) || scansRunning >= SCAN_CONCURRENCY) return Response.json({ error: "the scanner is busy, try again shortly" }, { status: 503, headers: { "retry-after": "10" } });
 		if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(415, "content type must be application/json");
 		const b = await readJson(req);
 		if (!isWebUrl(b.url)) throw new HttpError(400, "a web address (http or https) is required");
-		return json(200, await scanSite(b.url));
+		scansRunning++;
+		try {
+			return json(200, await scanSite(b.url));
+		} finally {
+			scansRunning--;
+		}
 	};
 
 	const server = Bun.serve({
@@ -124,11 +164,12 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 		hostname: opts.hostname ?? "127.0.0.1",
 		async fetch(req, srv) {
 			try {
+				refuseUnlessLocal(req, allowedHosts);
 				const { pathname } = new URL(req.url);
 				const post = req.method === "POST";
 				if (pathname === "/event" || pathname === "/submit" || pathname === "/scan") {
 					if (!post) return json(405, { error: "method not allowed" });
-					if (pathname === "/scan") return await onScan(req, srv.requestIP(req)?.address ?? "unknown");
+					if (pathname === "/scan") return await onScan(req, clientOf(req, srv.requestIP(req)?.address));
 					return pathname === "/event" ? await onEvent(req) : await onSubmit(req);
 				}
 				if (req.method !== "GET" && req.method !== "HEAD") return json(405, { error: "method not allowed" });
@@ -140,5 +181,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 		},
 	});
 
+	for (const h of LOCAL_NAMES) allowedHosts.add(`${h}:${server.port}`);
+	if (server.port === 80) for (const h of LOCAL_NAMES) allowedHosts.add(h);
 	return { stop: () => void server.stop(true), port: server.port as number };
 };

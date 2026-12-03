@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { IDLE_LIMIT_MS, resetAll, shouldReset } from "./kiosk";
+import { IDLE_LIMIT_MS, resetAll, resetApplies, shouldReset } from "./kiosk";
 
 describe("shouldReset", () => {
 	test("shouldReset is false before the limit and true after", () => {
@@ -45,5 +45,15 @@ describe("resetAll", () => {
 		const fake: Pick<Storage, "removeItem"> = { removeItem: (k) => void delete store[k] };
 		resetAll(fake, ["intake-v1-site", "intake-v1-site-scan"]);
 		expect(store).toEqual({});
+	});
+});
+
+describe("resetApplies", () => {
+	test("resetApplies is false only on an empty landing screen", () => {
+		expect(resetApplies("landing", false, false)).toBe(false);
+		expect(resetApplies("landing", true, false)).toBe(true);
+		expect(resetApplies("landing", false, true)).toBe(true);
+		expect(resetApplies("landing", true, true)).toBe(true);
+		for (const stage of ["scan", "findings", "interview", "results", "exit"]) expect([stage, resetApplies(stage, false, false)]).toEqual([stage, true]);
 	});
 });

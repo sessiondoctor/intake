@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { startServer } from "./server";
 import { buildFindings } from "./src/scan/findings";
@@ -216,6 +217,140 @@ describe("POST /scan", () => {
 		expect((await scan(good, { "content-type": "application/json", origin: `http://localhost:${server.port}` })).status).toBe(200);
 		expect((await fetch(url("/scan"))).status).toBe(405);
 		expect((await scan({ url: "http://a.example/" + "x".repeat(25000) })).status).toBe(413);
+	});
+});
+
+// Raw requests, so the Host header can be anything (fetch will not send a forged one).
+const rawStatus = (port: number, method: string, path: string, headers: Record<string, string>, body = ""): Promise<number> =>
+	new Promise((resolve, reject) => {
+		const socket = connect(port, "127.0.0.1", () => {
+			const head = [`${method} ${path} HTTP/1.1`, ...Object.entries({ connection: "close", "content-length": String(Buffer.byteLength(body)), ...headers }).map(([k, v]) => `${k}: ${v}`)];
+			socket.write(head.join("\r\n") + "\r\n\r\n" + body);
+		});
+		let data = "";
+		socket.on("data", (d) => (data += d));
+		socket.on("close", () => resolve(Number(data.split(" ")[1])));
+		socket.on("error", reject);
+	});
+
+describe("request guards (Host and Origin)", () => {
+	const JSON_TYPE = { "content-type": "application/json" };
+	const event = JSON.stringify({ type: "started", session: "s1" });
+	const submit = JSON.stringify({ email: "a@b.co", consent: true, session: "s1" });
+	const scanBody = JSON.stringify({ url: "nope" });
+	const routes = (): [string, string, string][] => [
+		["POST", "/event", event],
+		["POST", "/submit", submit],
+		["POST", "/scan", scanBody],
+		["GET", "/", ""],
+	];
+
+	test("a hostile Host header gets 403 on every route and nothing is written", async () => {
+		for (const host of ["evil.example", `evil.example:${server.port}`, `localhost.evil.example:${server.port}`, `localhost:${server.port + 1}`, "localhost", "", "127.0.0.1:1"]) {
+			for (const [method, path, body] of routes()) {
+				const status = await rawStatus(server.port, method, path, { host, ...JSON_TYPE }, body);
+				expect([host, method, path, status]).toEqual([host, method, path, 403]);
+			}
+		}
+		expect(lines("events.jsonl").length).toBe(0);
+		expect(lines("submissions.jsonl").length).toBe(0);
+	});
+
+	test("a foreign, null, or unparsable Origin gets 403 on every route", async () => {
+		const host = `localhost:${server.port}`;
+		for (const origin of ["http://evil.example", "null", "ht!tp://x", "", "http://localhost:" + (server.port + 1), "http://localhost.evil.example:" + server.port, "https://localhost:" + server.port + ".evil.example", "file://"]) {
+			for (const [method, path, body] of routes()) {
+				const status = await rawStatus(server.port, method, path, { host, origin, ...JSON_TYPE }, body);
+				expect([origin, method, path, status]).toEqual([origin, method, path, 403]);
+			}
+		}
+		expect(lines("events.jsonl").length).toBe(0);
+		expect(lines("submissions.jsonl").length).toBe(0);
+	});
+
+	test("localhost, 127.0.0.1, and [::1] requests work without an Origin and with a matching Origin", async () => {
+		for (const name of ["localhost", "127.0.0.1", "[::1]"]) {
+			const host = `${name}:${server.port}`;
+			expect([name, await rawStatus(server.port, "GET", "/", { host })]).toEqual([name, 200]);
+			expect([name, await rawStatus(server.port, "POST", "/event", { host, ...JSON_TYPE }, event)]).toEqual([name, 204]);
+			expect([name, await rawStatus(server.port, "POST", "/event", { host, origin: `http://${host}`, ...JSON_TYPE }, event)]).toEqual([name, 204]);
+			expect([name, await rawStatus(server.port, "POST", "/scan", { host, origin: `http://${host}`, ...JSON_TYPE }, scanBody)]).toEqual([name, 400]);
+		}
+		expect((await fetch(url("/"))).status).toBe(200);
+		expect((await post("/event", event)).status).toBe(204);
+	});
+
+	test("ALLOWED_HOSTS adds exact host names and nothing else", async () => {
+		process.env.ALLOWED_HOSTS = "Intake.Example.com, other.example:8443";
+		const extra = startServer({ port: 0, dataDir: dir, staticDir });
+		delete process.env.ALLOWED_HOSTS;
+		try {
+			expect(await rawStatus(extra.port, "GET", "/", { host: "intake.example.com" })).toBe(200);
+			expect(await rawStatus(extra.port, "GET", "/", { host: "other.example:8443", origin: "https://other.example:8443" })).toBe(200);
+			expect(await rawStatus(extra.port, "GET", "/", { host: "intake.example.com.evil.example" })).toBe(403);
+			expect(await rawStatus(extra.port, "GET", "/", { host: "other.example" })).toBe(403);
+			expect(await rawStatus(extra.port, "GET", "/", { host: "intake.example.com", origin: "https://evil.example" })).toBe(403);
+		} finally {
+			extra.stop();
+		}
+	});
+});
+
+describe("scan limits (clients, proxy header, concurrency, global cap)", () => {
+	const scanAs = (headers: Record<string, string>, body = { url: "nope" }) => fetch(url("/scan"), { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
+
+	afterEach(() => {
+		delete process.env.TRUST_PROXY;
+		delete process.env.SCAN_ALLOW_LOOPBACK;
+	});
+
+	test("a forged X-Forwarded-For is ignored unless TRUST_PROXY=1", async () => {
+		const statuses: number[] = [];
+		for (let i = 0; i < 12; i++) statuses.push((await scanAs({ "x-forwarded-for": `198.51.100.${i}` })).status);
+		expect(statuses.slice(0, 10)).toEqual(Array(10).fill(400));
+		expect(statuses.slice(10)).toEqual([429, 429]);
+	});
+
+	test("with TRUST_PROXY=1 the forwarded client is counted, and a forged leftmost entry does not help", async () => {
+		process.env.TRUST_PROXY = "1";
+		const distinct: number[] = [];
+		for (let i = 0; i < 12; i++) distinct.push((await scanAs({ "x-forwarded-for": `198.51.100.${i}` })).status);
+		expect(distinct.every((s) => s === 400)).toBe(true);
+		const same: number[] = [];
+		for (let i = 0; i < 12; i++) same.push((await scanAs({ "x-forwarded-for": `1.1.1.${i}, 203.0.113.7` })).status);
+		expect(same.slice(0, 10).every((s) => s === 400)).toBe(true);
+		expect(same.slice(10)).toEqual([429, 429]);
+	});
+
+	test("many addresses in one IPv6 /64 behind a trusted proxy count as one client", async () => {
+		process.env.TRUST_PROXY = "1";
+		const statuses: number[] = [];
+		for (let i = 0; i < 12; i++) statuses.push((await scanAs({ "x-forwarded-for": `2001:db8:1:2:${i.toString(16)}::${i.toString(16)}` })).status);
+		expect(statuses.slice(0, 10).every((s) => s === 400)).toBe(true);
+		expect(statuses.slice(10)).toEqual([429, 429]);
+	});
+
+	test("the concurrency cap answers 503 when too many scans run at once", async () => {
+		process.env.SCAN_ALLOW_LOOPBACK = "1";
+		const slow = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async () => (await Bun.sleep(600), new Response("<title>Slow</title>", { headers: { "content-type": "text/html" } })) });
+		try {
+			const results = await Promise.all(Array.from({ length: 6 }, () => scanAs({}, { url: `http://127.0.0.1:${slow.port}/` })));
+			const statuses = results.map((r) => r.status).sort();
+			expect(statuses).toEqual([200, 200, 200, 200, 503, 503]);
+			const refused = results.find((r) => r.status === 503)!;
+			expect(refused.headers.get("retry-after")).toBe("10");
+			expect((await scanAs({}, { url: `http://127.0.0.1:${slow.port}/` })).status).toBe(200);
+		} finally {
+			slow.stop(true);
+		}
+	});
+
+	test("the global per-minute cap answers 503 whatever the client", async () => {
+		process.env.TRUST_PROXY = "1";
+		const statuses: number[] = [];
+		for (let i = 0; i < 62; i++) statuses.push((await scanAs({ "x-forwarded-for": `198.51.100.${i}` })).status);
+		expect(statuses.slice(0, 60).every((s) => s === 400)).toBe(true);
+		expect(statuses.slice(60)).toEqual([503, 503]);
 	});
 });
 
