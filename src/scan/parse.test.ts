@@ -273,7 +273,7 @@ describe("C5: hiding styles and parse cost", () => {
 
 	test("hidingStyle catches the known hiding styles, including comments inside a property name", () => {
 		for (const hidden of ["display:none", "DISPLAY : NONE !important", "display/**/:none", "visibility:hidden", "opacity:0", "opacity:0.01", "font-size:0", "font-size:1px", "font-size:.0px", "max-height:0;overflow:hidden", "overflow:hidden;height:0px", "width:0;height:0", "left:-9999px", "position:absolute;text-indent:-9999px", "clip-path:inset(50%)", "clip:rect(0,0,0,0)", "clip:rect(0px, 0px, 0px, 0px)", "transform:scale(0)", "color:transparent", "color:red;display:block;display:none"]) expect([hidden, hidingStyle(hidden)]).toEqual([hidden, true]);
-		for (const shown of ["", "color:red", "font-size:16px", "font-size:1.2em", "opacity:1", "opacity:.9", "margin-left:-10px", "left:-20px", "height:0", "overflow:hidden", "width:0", "display:none;display:block", "background:url(data:image/png;base64,AAAA)"]) expect([shown, hidingStyle(shown)]).toEqual([shown, false]);
+		for (const shown of ["", "color:red", "font-size:16px", "font-size:1.2em", "opacity:1", "opacity:.9", "margin-left:-10px", "left:-20px", "height:0", "overflow:hidden", "width:0", "background:url(data:image/png;base64,AAAA)"]) expect([shown, hidingStyle(shown)]).toEqual([shown, false]);
 	});
 
 	test("the style patterns hide text in a real page", () => {
@@ -300,5 +300,40 @@ describe("C5: hiding styles and parse cost", () => {
 			const ms = best(html);
 			expect([name, ms < 200]).toEqual([name, true]);
 		}
+	});
+});
+
+describe("hiding styles: any hiding declaration counts, in any order", () => {
+	test("hidingStyle treats the element as hidden when any declaration hides it, whatever comes after or !important", () => {
+		for (const hidden of [
+			"display:none !important;display:block",
+			"display:none!important; display:block",
+			"display:block;display:none",
+			"display:none;display:block",
+			"visibility:hidden;visibility:visible",
+			"visibility:visible;visibility:collapse",
+			"DISPLAY:None;Display:BLOCK",
+			"Display : NONE ; display : block !IMPORTANT",
+			"display/* shown */:none;display:block",
+			"display:block;/* hide it */display:none",
+			"display:none;/* undo */display:block /* really */",
+			"opacity:0;opacity:1",
+			"font-size:0;font-size:16px",
+			"color:transparent;color:red",
+			"height:0;overflow:hidden;height:auto",
+			"width:0;height:0;width:100px",
+			"left:-9999px;left:0",
+		])
+			expect([hidden, hidingStyle(hidden)]).toEqual([hidden, true]);
+	});
+
+	test("hidingStyle keeps ordinary visible styles visible", () => {
+		for (const shown of ["display:block", "display:block !important", "display:inline-block;visibility:visible", "visibility:visible", "opacity:1;font-size:16px;color:red", "overflow:hidden;height:20px", "width:0", "height:0", "margin-left:-10px;left:-20px", "display:none-ish"]) expect([shown, hidingStyle(shown)]).toEqual([shown, false]);
+	});
+
+	test("in a real page, text with a hiding declaration followed by a visible one never reaches the findings", () => {
+		const styles = ["display:none !important;display:block", "display:block;display:none", "visibility:hidden;visibility:visible", "DISPLAY:NONE;Display:Block", "display/**/:none;display:block"];
+		const html = "<footer>shown" + styles.map((s, i) => `<p style="${s}">secret${i}</p>`).join("") + '<p style="display:block">also shown</p></footer>';
+		expect(parsePage(html, "https://e.example/").footerText).toBe("shown also shown");
 	});
 });

@@ -51,37 +51,41 @@ const num = (v: string): number => {
 // Hiding is judged on the last value given for each property. Best effort: class rules in a stylesheet are not visible here.
 const HIDING_WORDS = /display|visib|opac|font|height|width|left|right|top|bottom|indent|clip|transform|color/i;
 
+const OFFSCREEN = new Set(["left", "right", "top", "bottom", "text-indent"]);
+
+const tinyFont = (value: string): boolean => {
+	const m = /^([+-]?(?:\d+\.?\d*|\.\d+))\s*(px|pt|em|rem|%)?$/.exec(value);
+	if (!m) return false;
+	const n = Number(m[1]);
+	return m[2] === "em" || m[2] === "rem" ? n < 0.2 : m[2] === "%" ? n < 20 : n < 2;
+};
+
 export const hidingStyle = (style: string): boolean => {
 	if (!HIDING_WORDS.test(style)) return false; // quick exit for the common style that cannot hide anything
-	const d = new Map<string, string>();
-	for (const part of (style.includes("/*") ? style.replace(COMMENTS, "") : style).split(";")) {
+	// Fail safe: every declaration counts on its own. A later declaration (display:block) or !important does not undo an
+	// earlier hiding one, because the browser may well keep the hiding one.
+	let heightZero = false;
+	let widthZero = false;
+	let overflowHidden = false;
+	for (const part of style.includes("/*") ? style.replace(COMMENTS, "").split(";") : style.split(";")) {
 		const i = part.indexOf(":");
-		if (i > 0) d.set(part.slice(0, i).trim().toLowerCase(), part.slice(i + 1).replace(/!\s*important/i, "").trim().toLowerCase());
+		if (i <= 0) continue;
+		const prop = part.slice(0, i).trim().toLowerCase();
+		const value = part.slice(i + 1).replace(/!\s*important/i, "").trim().toLowerCase();
+		if (prop === "display" && value === "none") return true;
+		if (prop === "visibility" && (value === "hidden" || value === "collapse")) return true;
+		if (prop === "opacity" && num(value) < 0.05) return true;
+		if (prop === "font-size" && tinyFont(value)) return true;
+		if (prop === "color" && value === "transparent") return true;
+		if (prop === "clip-path" && /^inset\(\s*50%/.test(value)) return true;
+		if (prop === "clip" && /^rect\(\s*0(px)?[\s,]+0(px)?[\s,]+0(px)?[\s,]+0/.test(value)) return true;
+		if (prop === "transform" && /^scale\(\s*0\s*\)/.test(value)) return true;
+		if (OFFSCREEN.has(prop) && num(value) <= -500) return true;
+		if (prop === "overflow" && value === "hidden") overflowHidden = true;
+		if ((prop === "height" || prop === "max-height") && num(value) === 0) heightZero = true;
+		if (prop === "width" && num(value) === 0) widthZero = true;
 	}
-	const v = (k: string) => d.get(k) ?? "";
-	const zero = (k: string) => num(v(k)) === 0;
-	const small = (k: string, limit: number) => num(v(k)) < limit;
-	const tinyFont = (): boolean => {
-		const m = /^([+-]?(?:\d+\.?\d*|\.\d+))\s*(px|pt|em|rem|%)?$/.exec(v("font-size"));
-		if (!m) return false;
-		const n = Number(m[1]);
-		return m[2] === "em" || m[2] === "rem" ? n < 0.2 : m[2] === "%" ? n < 20 : n < 2;
-	};
-	const far = (k: string) => num(v(k)) <= -500;
-	return (
-		v("display") === "none" ||
-		v("visibility") === "hidden" ||
-		v("visibility") === "collapse" ||
-		small("opacity", 0.05) ||
-		tinyFont() ||
-		((zero("height") || zero("max-height")) && v("overflow") === "hidden") ||
-		(zero("width") && zero("height")) ||
-		["left", "right", "top", "bottom", "text-indent"].some(far) ||
-		/^inset\(\s*50%/.test(v("clip-path")) ||
-		/^rect\(\s*0(px)?[\s,]+0(px)?[\s,]+0(px)?[\s,]+0/.test(v("clip")) ||
-		/^scale\(\s*0\s*\)/.test(v("transform")) ||
-		v("color") === "transparent"
-	);
+	return (heightZero && overflowHidden) || (widthZero && heightZero);
 };
 
 const clean = (s: string): string => s.replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
