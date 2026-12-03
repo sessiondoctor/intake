@@ -131,6 +131,9 @@ const secure = (res: Response): Response => {
 	return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 };
 
+// A tiny icon so the browser's automatic request does not fail. Plain SVG, served for /favicon.ico.
+export const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#b4451f"/><path d="M4 8.5l3 3 5-6" fill="none" stroke="#fff" stroke-width="2"/></svg>';
+
 const requireJson = (req: Request): void => {
 	if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(415, "content type must be application/json");
 };
@@ -255,6 +258,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 				return pathname === "/event" ? await onEvent(req, client) : await onSubmit(req, client);
 			}
 			if (req.method !== "GET" && req.method !== "HEAD") return json(405, { error: "method not allowed" });
+			if (pathname === "/favicon.ico") return new Response(FAVICON_SVG, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
 			return staticFile(opts.staticDir, pathname);
 		} catch (e) {
 			if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status, ...(e.status === 408 ? { headers: { connection: "close" } } : {}) });

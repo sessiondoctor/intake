@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { restaurant } from "../packs/restaurant";
-import { countStatuses, setParam, setStatus } from "./rules";
+import { TEMPLATES, adjustErrors, adjustRule, checkParam, countStatuses, fixed, percentNote, setParam, setStatus, withParams, withPct } from "./rules";
 
 const { compileRules } = restaurant;
 
@@ -128,5 +128,49 @@ describe("countStatuses", () => {
 		expect(c.discarded).toBe(1);
 		expect(c.adjusted).toBe(1);
 		expect(c.proposed).toBe(rules.length - 3);
+	});
+});
+
+describe("loud parameter checks (adjust and typed numbers)", () => {
+	const rule = withPct("discount", 10);
+
+	test("checkParam accepts numbers in range and says what is accepted otherwise", () => {
+		const spec = TEMPLATES.discount.params.pct;
+		for (const ok of ["1", "10", " 100 ", 55.5, "0.5e2"]) expect([ok, checkParam(spec, ok)]).toEqual([ok, null]);
+		for (const bad of ["abc", "", "  ", "0", "101", "-5", "1e999", "NaN", null, undefined, {}]) expect([bad, checkParam(spec, bad)]).toEqual([bad, "Enter a number from 1 to 100."]);
+		expect(checkParam(TEMPLATES.customer_contact.params.quiet_start, "7.5")).toBe("Enter a whole number from 0 to 23.");
+		expect(checkParam(TEMPLATES.customer_contact.params.quiet_start, "23")).toBeNull();
+	});
+
+	test("adjustErrors lists the bad parameters by key", () => {
+		const quiet = withParams("customer_contact", { quiet_start: 21, quiet_end: 8 });
+		expect(adjustErrors(quiet, { quiet_start: "abc", quiet_end: "7" })).toEqual({ quiet_start: "Enter a whole number from 0 to 23." });
+		expect(adjustErrors(quiet, { quiet_start: "21", quiet_end: "8" })).toEqual({});
+		expect(adjustErrors(fixed("x", "text"), {})).toEqual({});
+	});
+
+	test("adjustRule with a bad value changes nothing and reports the error", () => {
+		const rules = [rule, fixed("other", "Other.")];
+		const result = adjustRule(rules, rule, { pct: "abc" }, "a note");
+		expect(result.ok).toBe(false);
+		expect(result.rules).toBe(rules);
+		expect(result.errors).toEqual({ pct: "Enter a number from 1 to 100." });
+		expect(rules[0].status).toBe("proposed");
+		expect(rules[0].text).toContain("10 percent");
+	});
+
+	test("adjustRule with a good value updates the text, the status, and the note", () => {
+		const result = adjustRule([rule], rule, { pct: "25" }, " mine ");
+		expect(result.ok).toBe(true);
+		expect(result.errors).toEqual({});
+		expect(result.rules[0]).toMatchObject({ status: "adjusted", note: "mine", params: { pct: 25 } });
+		expect(result.rules[0].text).toContain("25 percent");
+		const fixedRule = fixed("legal", "Legal text.");
+		expect(adjustRule([fixedRule], fixedRule, {}, "only a note").rules[0]).toMatchObject({ status: "adjusted", note: "only a note" });
+	});
+
+	test("percentNote says nothing for blank or good numbers and names the value used otherwise", () => {
+		for (const quiet of ["", "  ", "10", "100", "1"]) expect([quiet, percentNote(quiet)]).toEqual([quiet, null]);
+		for (const bad of ["abc", "0", "101", "-3", "1e999"]) expect([bad, percentNote(bad)]).toEqual([bad, "That is not a number from 1 to 100. If you continue we will use 10."]);
 	});
 });

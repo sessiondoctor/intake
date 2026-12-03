@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { EventType } from "../logic/events";
 import type { Profile } from "../logic/profile";
-import { TEMPLATES, countStatuses, setParam, setStatus } from "../logic/rules";
+import { TEMPLATES, adjustRule, countStatuses, setStatus } from "../logic/rules";
 import type { Rule, RuleStatus } from "../logic/rules";
 
 type Props = {
@@ -21,6 +21,7 @@ const RuleCard = ({ rule, rules, onRules, track }: { rule: Rule; rules: Rule[]; 
 	const keys = Object.keys(rule.params);
 	const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(keys.map((k) => [k, String(rule.params[k])])));
 	const [note, setNote] = useState(rule.note ?? "");
+	const [errors, setErrors] = useState<Record<string, string>>({});
 
 	const confirm = () => {
 		onRules(setStatus(rules, rule.id, "confirmed"));
@@ -33,8 +34,11 @@ const RuleCard = ({ rule, rules, onRules, track }: { rule: Rule; rules: Rule[]; 
 		track("rule_discarded");
 	};
 	const save = () => {
-		const withParams = keys.reduce((rs, k) => setParam(rs, rule.id, k, values[k]), rules);
-		onRules(setStatus(withParams, rule.id, "adjusted", note.trim() || undefined));
+		// A value that is not accepted changes nothing: the rule stays as it was, no event is sent, and the editor says why.
+		const result = adjustRule(rules, rule, values, note);
+		setErrors(result.errors);
+		if (!result.ok) return;
+		onRules(result.rules);
 		setEditing(false);
 		track("rule_adjusted");
 	};
@@ -62,7 +66,12 @@ const RuleCard = ({ rule, rules, onRules, track }: { rule: Rule; rules: Rule[]; 
 					{keys.map((k) => (
 						<label key={k}>
 							{TEMPLATES[rule.id]?.params[k]?.label ?? k}
-							<input type="text" inputMode="decimal" value={values[k]} onChange={(e) => setValues({ ...values, [k]: e.target.value })} />
+							<input type="text" inputMode="decimal" value={values[k]} aria-invalid={errors[k] ? true : undefined} onChange={(e) => setValues({ ...values, [k]: e.target.value })} />
+							{errors[k] && (
+								<span className="error" role="alert">
+									{errors[k]}
+								</span>
+							)}
 						</label>
 					))}
 					<label>

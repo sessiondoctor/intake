@@ -1,4 +1,5 @@
 import type { FormEvent } from "react";
+import { percentNote } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
 
 type Props = {
@@ -71,6 +72,11 @@ export const Interview = ({ questions, answers, step, onChange, onDone, onExit }
 				</legend>
 				{q.hint && <p className="small">{q.hint}</p>}
 				<Field q={q} value={answers[q.id]} set={(v) => onChange({ ...answers, [q.id]: v }, step)} />
+				{q.kind === "number" && percentNote(asText(answers[q.id])) && (
+					<p className="error" role="alert">
+						{percentNote(asText(answers[q.id]))}
+					</p>
+				)}
 			</fieldset>
 			<div className="row">
 				<button type="button" onClick={() => (step === 0 ? onExit() : onChange(answers, step - 1))}>

@@ -181,3 +181,16 @@ describe("O1 and O2: headers and content type", () => {
 		expect((await post("/event", { type: "started", session: "s1" }, { "content-type": "application/json; charset=utf-8" })).status).toBe(204);
 	});
 });
+
+describe("favicon", () => {
+	test("/favicon.ico is served as a small image, with the security headers, and is not a 404", async () => {
+		const res = await fetch(url("/favicon.ico"));
+		expect(res.status).toBe(200);
+		expect(res.headers.get("content-type")).toBe("image/svg+xml");
+		expect(res.headers.get("content-security-policy")).toBe("default-src 'self'; frame-ancestors 'none'");
+		const body = await res.text();
+		expect(body.startsWith("<svg")).toBe(true);
+		expect(body.length).toBeLessThan(400);
+		expect((await post("/favicon.ico", {})).status).toBe(405);
+	});
+});

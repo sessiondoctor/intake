@@ -51,3 +51,28 @@ describe("shared tablet wording", () => {
 		expect(exit).toContain("Next customer");
 	});
 });
+
+describe("inline messages for bad numbers", () => {
+	test("Interview shows a message with the value that will be used when a percent answer is not valid, and none otherwise", async () => {
+		const { Interview } = await import("./Interview");
+		const { restaurant } = await import("../packs/restaurant");
+		const step = restaurant.questions.findIndex((q) => q.kind === "number");
+		const show = (value: string | undefined) => renderToString(<Interview questions={restaurant.questions} answers={value === undefined ? {} : { [restaurant.questions[step].id]: value }} step={step} onChange={() => undefined} onDone={() => undefined} onExit={() => undefined} />);
+		for (const bad of ["abc", "0", "101", "-4"]) {
+			const html = show(bad);
+			expect(html).toContain("That is not a number from 1 to 100. If you continue we will use 10.");
+			expect(html).toContain('role="alert"');
+		}
+		for (const fine of [undefined, "", "15"]) expect(show(fine)).not.toContain("That is not a number");
+	});
+});
+
+describe("long words wrap (stylesheet)", () => {
+	test("the stylesheet lets long text break inside the page for the profile, rules, findings, and answers", () => {
+		const css = readFileSync(join(import.meta.dir, "..", "index.css"), "utf8");
+		const rule = css.split("}").find((block) => /overflow-wrap:\s*anywhere/.test(block) && /word-break:\s*break-word/.test(block));
+		expect(rule).toBeDefined();
+		const selectors = rule!.split("{")[0].split(",").map((s) => s.trim());
+		for (const needed of [".profile", ".rule-text", ".rule", ".card", ".small", "p", "li", "h1", "h2", "h3", "label"]) expect([needed, selectors.includes(needed)]).toEqual([needed, true]);
+	});
+});

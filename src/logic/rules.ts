@@ -9,16 +9,43 @@ export const DEFAULT_PCT = 10;
 export type ParamSpec = { label: string; min: number; max: number; fallback: number; integer?: boolean };
 export type Template = { params: Record<string, ParamSpec>; render: (p: Record<string, number>) => string };
 
-export const parseParam = (spec: ParamSpec, v: unknown): number => {
+const strictParam = (spec: ParamSpec, v: unknown): number | undefined => {
 	const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : Number.NaN;
-	return Number.isFinite(n) && n >= spec.min && n <= spec.max && (!spec.integer || Number.isInteger(n)) ? n : spec.fallback;
+	return Number.isFinite(n) && n >= spec.min && n <= spec.max && (!spec.integer || Number.isInteger(n)) ? n : undefined;
 };
+
+export const parseParam = (spec: ParamSpec, v: unknown): number => strictParam(spec, v) ?? spec.fallback;
 
 const PCT: ParamSpec = { label: "Percent (1 to 100)", min: 1, max: 100, fallback: DEFAULT_PCT };
 
 const hour = (h: number): string => `${String(h).padStart(2, "0")}:00`;
 
 export const parsePercent = (v: unknown): number => parseParam(PCT, v);
+
+// null when the value is acceptable; otherwise a short message that says what is accepted. Same test as parseParam, but loud.
+export const checkParam = (spec: ParamSpec, v: unknown): string | null =>
+	strictParam(spec, v) !== undefined ? null : `${spec.integer ? "Enter a whole number" : "Enter a number"} from ${spec.min} to ${spec.max}.`;
+
+// The errors for an edit of a rule's parameters, by parameter key. Empty when every value is acceptable.
+export const adjustErrors = (rule: { id: string; params: Record<string, number> }, values: Record<string, string>): Record<string, string> =>
+	Object.fromEntries(
+		Object.keys(rule.params).flatMap((k) => {
+			const spec = TEMPLATES[rule.id]?.params[k];
+			const message = spec ? checkParam(spec, values[k]) : null;
+			return message ? [[k, message]] : [];
+		}),
+	);
+
+// The edit of one rule from the editor. With a bad value nothing changes (the same array comes back) and the errors say why.
+export const adjustRule = (rules: Rule[], rule: Rule, values: Record<string, string>, note: string): { ok: boolean; rules: Rule[]; errors: Record<string, string> } => {
+	const errors = adjustErrors(rule, values);
+	if (Object.keys(errors).length > 0) return { ok: false, rules, errors };
+	const withParams = Object.keys(rule.params).reduce((rs, k) => setParam(rs, rule.id, k, values[k]), rules);
+	return { ok: true, rules: setStatus(withParams, rule.id, "adjusted", note.trim() || undefined), errors };
+};
+
+// A typed percent answer: null when blank or fine, else what will happen if the owner goes on.
+export const percentNote = (raw: string): string | null => (raw.trim() === "" || checkParam(PCT, raw) === null ? null : `That is not a number from ${PCT.min} to ${PCT.max}. If you continue we will use ${DEFAULT_PCT}.`);
 
 export const TEMPLATES: Record<string, Template> = {
 	price_change: { params: { pct: PCT }, render: (p) => `Price changes above ${p.pct} percent need your approval before they go live.` },
