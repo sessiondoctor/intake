@@ -2,6 +2,8 @@ import { request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { LookupFunction } from "node:net";
+import { pipeline } from "node:stream";
+import type { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { parsePage } from "./parse";
 import type { PageFacts } from "./parse";
@@ -110,22 +112,36 @@ const connect = (url: URL, pinned: Resolved, b: Budget, signal: AbortSignal): Pr
 			},
 			resolve,
 		);
+		// The error listener comes first: destroying a request that has none raises an unhandled error.
+		req.on("error", reject);
 		const abort = () => req.destroy(new Error("aborted"));
+		req.on("close", () => signal.removeEventListener("abort", abort));
 		if (signal.aborted) return abort();
 		signal.addEventListener("abort", abort, { once: true });
-		req.on("error", reject);
-		req.on("close", () => signal.removeEventListener("abort", abort));
 		req.end();
+	});
+
+// Rejects when the signal aborts, whatever the promise is doing (a name lookup has no timer of its own).
+const raceAbort = <T>(p: Promise<T>, signal: AbortSignal): Promise<T> =>
+	new Promise<T>((resolve, reject) => {
+		const abort = () => reject(new ScanError(MESSAGES.timeout));
+		if (signal.aborted) return abort();
+		signal.addEventListener("abort", abort, { once: true });
+		p.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
 	});
 
 const DECODERS: Record<string, () => NodeJS.ReadWriteStream> = { gzip: createGunzip, "x-gzip": createGunzip, deflate: createInflate, br: createBrotliDecompress };
 
 // Reads at most max bytes of the decoded body, then destroys the connection.
-const readCapped = async (res: IncomingMessage, max: number): Promise<{ text: string; truncated: boolean }> => {
+const readCapped = async (res: IncomingMessage, max: number, signal: AbortSignal): Promise<{ text: string; truncated: boolean }> => {
 	const encoding = String(res.headers["content-encoding"] ?? "").trim().toLowerCase();
 	const make = DECODERS[encoding];
 	if (encoding !== "" && encoding !== "identity" && !make) throw new ScanError(MESSAGES.notHtml);
-	const source = make ? res.pipe(make()) : res;
+	// pipeline passes errors and early closes from the response on to the decoder and destroys both when either ends.
+	const source: Readable = make ? (pipeline(res, make(), () => undefined) as unknown as Readable) : res;
+	const stop = () => source.destroy(new Error("aborted"));
+	if (signal.aborted) stop();
+	signal.addEventListener("abort", stop, { once: true });
 	const chunks: Buffer[] = [];
 	let total = 0;
 	let truncated = false;
@@ -142,23 +158,26 @@ const readCapped = async (res: IncomingMessage, max: number): Promise<{ text: st
 			total += chunk.length;
 		}
 	} finally {
-		(source as { destroy?: () => void }).destroy?.();
+		signal.removeEventListener("abort", stop);
+		source.destroy();
 		res.destroy();
 	}
 	return { text: decoder(String(res.headers["content-type"] ?? "")).decode(Buffer.concat(chunks)), truncated };
 };
 
 // Every hop: URL rules, one name lookup, every address checked, connect to the checked address. Redirects are followed by hand.
-const fetchChecked = async (start: string, b: Budget, wantBody: (contentType: string) => boolean, maxBytes: number): Promise<Fetched> => {
+const fetchChecked = (start: string, b: Budget, wantBody: (contentType: string) => boolean, maxBytes: number): Promise<Fetched> => raceAbort(fetchHops(start, b, wantBody, maxBytes), b.total);
+
+const fetchHops = async (start: string, b: Budget, wantBody: (contentType: string) => boolean, maxBytes: number): Promise<Fetched> => {
 	let next = start;
 	for (let hop = 0; hop <= LIMITS.maxRedirects; hop++) {
 		const checked = checkUrl(next, b.allowLoopback, true);
 		if (!checked.ok) throw new ScanError(hop === 0 ? checked.reason : MESSAGES.blocked);
 		const url = checked.url;
-		const pinned = await resolveSafe(url.hostname, b.allowLoopback, b.resolve);
-		if (!portAllowed(url, pinned.address, b.allowLoopback)) throw new ScanError(hop === 0 ? "Only the standard web ports 80 and 443 can be scanned." : MESSAGES.blocked);
 		const signal = AbortSignal.any([b.total, AbortSignal.timeout(b.requestMs)]);
 		try {
+			const pinned = await raceAbort(resolveSafe(url.hostname, b.allowLoopback, b.resolve), signal);
+			if (!portAllowed(url, pinned.address, b.allowLoopback)) throw new ScanError(hop === 0 ? "Only the standard web ports 80 and 443 can be scanned." : MESSAGES.blocked);
 			const res = await connect(url, pinned, b, signal);
 			const status = res.statusCode ?? 0;
 			const headers = toHeaders(res);
@@ -177,7 +196,7 @@ const fetchChecked = async (start: string, b: Budget, wantBody: (contentType: st
 				res.destroy();
 				return { url, status, contentType, headers, text: "", truncated: false };
 			}
-			return { url, status, contentType, headers, ...(await readCapped(res, maxBytes)) };
+			return { url, status, contentType, headers, ...(await readCapped(res, maxBytes, signal)) };
 		} catch (e) {
 			if (signal.aborted) throw new ScanError(MESSAGES.timeout);
 			throw e;
