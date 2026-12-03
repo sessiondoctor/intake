@@ -43,7 +43,7 @@ export const Scan = ({ onResult, onSkip, onBack }: Props) => {
 			<form onSubmit={run} noValidate>
 				<label>
 					Web address
-					<input type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://example.com" value={url} onChange={(e) => setUrl(e.target.value)} disabled={busy} autoFocus />
+					<input type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://example.com" value={url} onChange={(e) => setUrl(e.target.value)} disabled={busy} autoFocus />
 				</label>
 				<button className="primary" type="submit" disabled={busy || url.trim() === ""}>
 					{busy ? "Scanning..." : "Scan my site"}

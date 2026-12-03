@@ -9,7 +9,7 @@ import { createEvent, isOwnSession, shouldSend } from "./logic/events";
 import type { EventType } from "./logic/events";
 import type { Rule } from "./logic/rules";
 import type { Answers } from "./logic/types";
-import { IDLE_LIMIT_MS, resetAll, resetApplies, shouldReset } from "./kiosk";
+import { IDLE_LIMIT_MS, keysToClear, resetAll, resetApplies, shouldReset } from "./kiosk";
 import { selectPack, storeKey } from "./packs";
 import { checklistFor, platformOf } from "./scan/checklist";
 import { buildFindings } from "./scan/findings";
@@ -63,7 +63,7 @@ export const App = () => {
 	const track = useCallback(
 		(type: EventType) => {
 			if (!shouldSend(own)) return;
-			fetch("/event", { method: "POST", body: JSON.stringify(createEvent(type, session, undefined, pack.id)), keepalive: true }).catch(() => undefined);
+			fetch("/event", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(createEvent(type, session, undefined, pack.id)), keepalive: true }).catch(() => undefined);
 		},
 		[own, pack, session],
 	);
@@ -98,7 +98,13 @@ export const App = () => {
 
 	// Clears answers, findings, and stored data, then reloads so no state stays in memory.
 	const nextCustomer = useCallback(() => {
-		resetAll(window.localStorage, [key, scanKey]);
+		let stored: string[] = [];
+		try {
+			stored = Object.keys(window.localStorage);
+		} catch {
+			// blocked storage: only the known keys below are tried
+		}
+		resetAll(window.localStorage, [...new Set([key, scanKey, ...keysToClear(stored)])]);
 		window.location.reload();
 	}, [key, scanKey]);
 
@@ -122,7 +128,7 @@ export const App = () => {
 	const toLanding = () => (pack.scan ? nextCustomer() : setStage("landing"));
 
 	const askReset = () => {
-		if (stage === "exit" || window.confirm("Clear everything on this tablet and start the next customer?")) nextCustomer();
+		if (window.confirm("Clear every answer and finding on this tablet and start the next customer? Anything not downloaded is lost.")) nextCustomer();
 	};
 
 	const finish = () => {
@@ -151,7 +157,7 @@ export const App = () => {
 			{stage === "findings" && scanState && <Findings findings={scanState.findings} onChange={onFindings} onBack={() => setStage("scan")} onNext={() => setStage("interview")} />}
 			{stage === "interview" && <Interview questions={pack.questions} answers={answers} step={step} onChange={onAnswers} onDone={finish} onExit={toLanding} />}
 			{stage === "results" && <Results profile={profile} rules={rules} onRules={setRules} track={track} onBack={() => setStage("interview")} onNext={() => setStage("exit")} checklist={checklist} />}
-			{stage === "exit" && <Exit pack={pack} profile={profile} rules={rules} session={session} track={track} onBack={() => setStage("results")} extras={extras} onNextCustomer={pack.scan ? nextCustomer : undefined} />}
+			{stage === "exit" && <Exit pack={pack} profile={profile} rules={rules} session={session} track={track} onBack={() => setStage("results")} extras={extras} onNextCustomer={pack.scan ? askReset : undefined} />}
 		</main>
 	);
 };

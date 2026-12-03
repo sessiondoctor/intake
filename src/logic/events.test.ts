@@ -31,6 +31,8 @@ describe("events", () => {
 		expect(isValidEmail("a@b.co")).toBe(true);
 		expect(isValidEmail(" a@b.co ")).toBe(true);
 		for (const bad of ["", "a", "a@b", "@b.co", "a b@c.de", 5, null]) expect(isValidEmail(bad)).toBe(false);
+		for (const bad of ['=HYPERLINK("http://x")@evil.com', "+1@evil.com", "-a@evil.com", "@a@evil.com", "a@-b.co", 'a"b@c.de', "a@b.c", "a@b..co", "a@" + "b".repeat(70) + ".co", "a".repeat(65) + "@b.co"]) expect([bad, isValidEmail(bad)]).toEqual([bad, false]);
+		expect(isValidEmail("First.Last+tag@Sub.Example.co.uk")).toBe(true);
 		expect(isValidEmail("a@" + "b".repeat(260) + ".co")).toBe(false);
 	});
 });

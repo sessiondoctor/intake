@@ -33,6 +33,35 @@ body {
 	padding: 20px;
 }
 
+/* Long words and long pasted text wrap inside the page instead of widening it. */
+.page,
+.card,
+.profile,
+.rule,
+.rule-text,
+.rules li,
+.small,
+.notice,
+.error,
+p,
+li,
+h1,
+h2,
+h3,
+label,
+legend {
+	overflow-wrap: anywhere;
+	word-break: break-word;
+	min-width: 0;
+}
+
+.error {
+	display: block;
+	color: #b42318;
+	font-weight: 600;
+	margin-top: 4px;
+}
+
 h1 {
 	font-size: 1.6rem;
 	line-height: 1.25;

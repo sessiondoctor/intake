@@ -130,7 +130,7 @@ describe("scanSite", () => {
 		}
 		start(() => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/" } }));
 		const r = await scanSite(base(), LOCAL);
-		expect(r).toEqual({ ok: false, error: "That address is not public, so it cannot be scanned." });
+		expect(r).toEqual({ ok: false, error: "That address could not be scanned. Check the spelling; it may not be a public website." });
 	});
 
 	test("scanSite refuses an extra page that redirects to a blocked address, and keeps the rest", async () => {
@@ -218,7 +218,7 @@ describe("scanSite", () => {
 	test("scanSite refuses loopback by default", async () => {
 		start(() => html("<title>secret</title>"));
 		const r = await scanSite(base());
-		expect(r).toEqual({ ok: false, error: "That address is not public, so it cannot be scanned." });
+		expect(r).toEqual({ ok: false, error: "That address could not be scanned. Check the spelling; it may not be a public website." });
 		expect(hits).toEqual([]);
 		for (const raw of ["http://localhost:" + server.port, "http://[::1]:" + server.port, "http://2130706433:" + server.port, "http://127.1:" + server.port]) expect([raw, (await scanSite(raw)).ok]).toEqual([raw, false]);
 		expect(hits).toEqual([]);
@@ -357,10 +357,10 @@ describe("address pinning (DNS rebinding)", () => {
 		start(() => html("<title>secret</title>"));
 		const dns = answer({ "rebind.test": [{ address: "93.184.216.34", family: 4 }, ...LOOPBACK] });
 		const r = await scanSite(`http://rebind.test/`, { resolve: dns.resolve });
-		expect(r).toEqual({ ok: false, error: "That address is not public, so it cannot be scanned." });
+		expect(r).toEqual({ ok: false, error: "That address could not be scanned. Check the spelling; it may not be a public website." });
 		expect(hits).toEqual([]);
 		const reversed = answer({ "rebind.test": [...LOOPBACK, { address: "93.184.216.34", family: 4 }] });
-		expect(await scanSite(`http://rebind.test/`, { resolve: reversed.resolve })).toEqual({ ok: false, error: "That address is not public, so it cannot be scanned." });
+		expect(await scanSite(`http://rebind.test/`, { resolve: reversed.resolve })).toEqual({ ok: false, error: "That address could not be scanned. Check the spelling; it may not be a public website." });
 		expect(hits).toEqual([]);
 	});
 
@@ -392,7 +392,7 @@ describe("address pinning (DNS rebinding)", () => {
 		start(() => new Response(null, { status: 302, headers: { location: `http://evil.test:${server.port}/` } }));
 		const dns = answer({ "pinned.test": LOOPBACK, "evil.test": [{ address: "10.0.0.5", family: 4 }] });
 		const r = await scanSite(`http://pinned.test:${server.port}/`, { ...LOCAL, resolve: dns.resolve });
-		expect(r).toEqual({ ok: false, error: "That address is not public, so it cannot be scanned." });
+		expect(r).toEqual({ ok: false, error: "That address could not be scanned. Check the spelling; it may not be a public website." });
 		expect(hits).toEqual(["/"]);
 	});
 
@@ -453,5 +453,36 @@ describe("address pinning (DNS rebinding)", () => {
 		server.stop(true);
 		start(() => new Response("x", { headers: { "content-type": "text/html", "content-encoding": "compress" } }));
 		expect((await scanSite(base(), LOCAL)).ok).toBe(false);
+	});
+});
+
+describe("O4 and O5", () => {
+	test("a name that does not exist and a name that points to a private address get the same answer", async () => {
+		start(() => html("<title>x</title>"));
+		const none = await scanSite("http://nothing.test/", { resolve: async () => [] });
+		const priv = await scanSite("http://internal.test/", { resolve: async () => [{ address: "10.1.2.3", family: 4 }] });
+		const failing = await scanSite("http://broken.test/", {
+			resolve: async () => {
+				throw Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" });
+			},
+		});
+		const literal = await scanSite("http://10.1.2.3/");
+		expect(none.ok).toBe(false);
+		expect(none).toEqual(priv);
+		expect(none).toEqual(failing);
+		expect(none).toEqual(literal);
+		expect(hits).toEqual([]);
+	});
+
+	test("a page is decoded as windows-1252 or utf-8 only, whatever label the site gives", async () => {
+		start((req) => {
+			const p = new URL(req.url).pathname;
+			const type = p === "/" ? "text/html; charset=windows-1252" : "text/html; charset=shift_jis";
+			return new Response(Uint8Array.from([0x3c, 0x74, 0x69, 0x74, 0x6c, 0x65, 0x3e, 0x63, 0x61, 0x66, 0xe9, 0x3c, 0x2f, 0x74, 0x69, 0x74, 0x6c, 0x65, 0x3e, ...(p === "/" ? new TextEncoder().encode('<a href="/s">s</a>') : [])]), { headers: { "content-type": type } });
+		});
+		const r = await scanSite(base(), LOCAL);
+		if (!r.ok) throw new Error(r.error);
+		expect(r.pages[0].title).toBe("caf\u00e9");
+		expect(r.pages[1].title).toBe("caf\ufffd");
 	});
 });

@@ -11,6 +11,8 @@ export const shouldSend = (own: boolean): boolean => !own;
 
 export const isOwnSession = (search: string, stored: string | null): boolean => stored === "1" || new URLSearchParams(search).get("own") === "1";
 
-export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Plain addresses only: no quotes, no leading = + - @ (spreadsheet formula starts), labels of 1 to 63 characters, a top level of 2 or more letters.
+const LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+export const EMAIL_PATTERN = new RegExp(`^[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@(?:${LABEL}\\.)+[A-Za-z]{2,63}$`);
 
 export const isValidEmail = (v: unknown): v is string => typeof v === "string" && v.length <= 254 && EMAIL_PATTERN.test(v.trim());

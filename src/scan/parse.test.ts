@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MAX_DEPTH, findEmails, parsePage } from "./parse";
+import { MAX_DEPTH, MAX_TAGS, findEmails, hidingStyle, parsePage } from "./parse";
 import { parseRobots } from "./robots";
 
 const fixture = (name: string): string => readFileSync(join(import.meta.dir, "fixtures", name), "utf8");
@@ -179,12 +179,14 @@ describe("parser cost on hostile input", () => {
 		}
 	});
 
-	test("more than 50,000 tags parse in under a second and keep the facts before the cut", () => {
-		const html = "<title>Kept</title><a href='/kept'>k</a>" + "<b>x</b>".repeat(60000) + "<a href='/later'>l</a>";
+	test("more than the tag cap parse quickly and keep the facts before the cut", () => {
+		const html = "<title>Kept</title><a href='/kept'>k</a>" + "<b>x</b>".repeat(MAX_TAGS + 10000) + "<a href='/later'>l</a>";
 		const { ms, facts } = timed(html);
-		expect(ms).toBeLessThan(1000);
+		expect(ms).toBeLessThan(500);
 		expect(facts.title).toBe("Kept");
-		expect(facts.links.map((l) => l.href)).toEqual(["https://e.example/kept", "https://e.example/later"]);
+		expect(facts.links.map((l) => l.href)).toEqual(["https://e.example/kept"]);
+		const below = "<a href='/kept'>k</a>" + "<b>x</b>".repeat(MAX_TAGS - 100) + "<a href='/later'>l</a>";
+		expect(parsePage(below, "https://e.example/").links.length).toBe(2);
 	});
 
 	test("markup nested deeper than the depth limit is cut, and what came before is kept", () => {
@@ -251,5 +253,87 @@ describe("parser cost on hostile input", () => {
 			headerText: "Maple Street Bakery Home Menu About us Contact Instagram Email us",
 			footerText: "Copyright 2026 Maple Street Bakery. All rights reserved. 12 Maple Street. Open 7am to 3pm, Tuesday to Sunday.",
 		});
+	});
+});
+
+describe("C5: hiding styles and parse cost", () => {
+	const MIB = 1024 * 1024;
+	const fit = (unit: string, size = MIB) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
+	// Best of three after a warm-up run: one slow run on a busy machine is noise, a slow parser is slow every time.
+	const best = (html: string) => {
+		parsePage(html, "https://e.example/");
+		let fastest = Infinity;
+		for (let i = 0; i < 3; i++) {
+			const started = performance.now();
+			parsePage(html, "https://e.example/");
+			fastest = Math.min(fastest, performance.now() - started);
+		}
+		return fastest;
+	};
+
+	test("hidingStyle catches the known hiding styles, including comments inside a property name", () => {
+		for (const hidden of ["display:none", "DISPLAY : NONE !important", "display/**/:none", "visibility:hidden", "opacity:0", "opacity:0.01", "font-size:0", "font-size:1px", "font-size:.0px", "max-height:0;overflow:hidden", "overflow:hidden;height:0px", "width:0;height:0", "left:-9999px", "position:absolute;text-indent:-9999px", "clip-path:inset(50%)", "clip:rect(0,0,0,0)", "clip:rect(0px, 0px, 0px, 0px)", "transform:scale(0)", "color:transparent", "color:red;display:block;display:none"]) expect([hidden, hidingStyle(hidden)]).toEqual([hidden, true]);
+		for (const shown of ["", "color:red", "font-size:16px", "font-size:1.2em", "opacity:1", "opacity:.9", "margin-left:-10px", "left:-20px", "height:0", "overflow:hidden", "width:0", "background:url(data:image/png;base64,AAAA)"]) expect([shown, hidingStyle(shown)]).toEqual([shown, false]);
+	});
+
+	test("the style patterns hide text in a real page", () => {
+		const html = "<footer>shown" + ["color:transparent", "font-size:1px", "opacity:0.01", "transform:scale(0)", "clip:rect(0,0,0,0)", "left:-999px;position:absolute", "display/**/:none"].map((s, i) => `<p style="${s}">secret${i}</p>`).join("") + "</footer>";
+		const p = parsePage(html, "https://e.example/");
+		expect(p.footerText).toBe("shown");
+	});
+
+	test("1 MiB worst cases for style and tiny tags each parse in well under 200 ms", () => {
+		const style = fit("height:0;", 990);
+		const worst: Record<string, string> = {
+			styleOn500: Array.from({ length: 500 }, () => `<p style="${style}">x</p>`).join(""),
+			styleEverywhere: fit(`<p style="${style}">x</p>`),
+			tinyAnchors: fit("<a href=/x>"),
+			tinyClosedAnchors: fit("<a>x</a>"),
+			openComments: fit("<p style='/*'>"),
+			plainColorStyles: fit('<p style="color:red;margin:0">'),
+			emailSpam: fit("a@b.c "),
+			phones: "<p>" + fit("555-123-4567 ") + "</p>",
+			prices: "<p>" + fit("$1 ") + "</p>",
+			manyLinks: Array.from({ length: 600 }, (_, i) => `<a href="/p${i}">x</a>`).join("") + fit("<a href=/x>"),
+		};
+		for (const [name, html] of Object.entries(worst)) {
+			const ms = best(html);
+			expect([name, ms < 200]).toEqual([name, true]);
+		}
+	});
+});
+
+describe("hiding styles: any hiding declaration counts, in any order", () => {
+	test("hidingStyle treats the element as hidden when any declaration hides it, whatever comes after or !important", () => {
+		for (const hidden of [
+			"display:none !important;display:block",
+			"display:none!important; display:block",
+			"display:block;display:none",
+			"display:none;display:block",
+			"visibility:hidden;visibility:visible",
+			"visibility:visible;visibility:collapse",
+			"DISPLAY:None;Display:BLOCK",
+			"Display : NONE ; display : block !IMPORTANT",
+			"display/* shown */:none;display:block",
+			"display:block;/* hide it */display:none",
+			"display:none;/* undo */display:block /* really */",
+			"opacity:0;opacity:1",
+			"font-size:0;font-size:16px",
+			"color:transparent;color:red",
+			"height:0;overflow:hidden;height:auto",
+			"width:0;height:0;width:100px",
+			"left:-9999px;left:0",
+		])
+			expect([hidden, hidingStyle(hidden)]).toEqual([hidden, true]);
+	});
+
+	test("hidingStyle keeps ordinary visible styles visible", () => {
+		for (const shown of ["display:block", "display:block !important", "display:inline-block;visibility:visible", "visibility:visible", "opacity:1;font-size:16px;color:red", "overflow:hidden;height:20px", "width:0", "height:0", "margin-left:-10px;left:-20px", "display:none-ish"]) expect([shown, hidingStyle(shown)]).toEqual([shown, false]);
+	});
+
+	test("in a real page, text with a hiding declaration followed by a visible one never reaches the findings", () => {
+		const styles = ["display:none !important;display:block", "display:block;display:none", "visibility:hidden;visibility:visible", "DISPLAY:NONE;Display:Block", "display/**/:none;display:block"];
+		const html = "<footer>shown" + styles.map((s, i) => `<p style="${s}">secret${i}</p>`).join("") + '<p style="display:block">also shown</p></footer>';
+		expect(parsePage(html, "https://e.example/").footerText).toBe("shown also shown");
 	});
 });
