@@ -1,5 +1,8 @@
 import { lookup } from "node:dns/promises";
 
+// Shown for a private address and for a name that does not resolve alike.
+export const NOT_SCANNABLE = "That address could not be scanned. Check the spelling; it may not be a public website.";
+
 export class BlockedAddressError extends Error {}
 
 export type UrlCheck = { ok: true; url: URL } | { ok: false; reason: string };
@@ -105,8 +108,8 @@ export const checkUrl = (raw: string, allowLoopback = false, anyPort = false): U
 	if (host === "") return { ok: false, reason: "The address has no host name." };
 	const literal = isLiteral(host);
 	const loopback = literal ? isLoopback(host) : isLocalName(host);
-	if (literal && isBlockedAddress(host) && !(allowLoopback && loopback)) return { ok: false, reason: "That address is not public, so it cannot be scanned." };
-	if (!literal && isLocalName(host) && !allowLoopback) return { ok: false, reason: "That address is not public, so it cannot be scanned." };
+	if (literal && isBlockedAddress(host) && !(allowLoopback && loopback)) return { ok: false, reason: NOT_SCANNABLE };
+	if (!literal && isLocalName(host) && !allowLoopback) return { ok: false, reason: NOT_SCANNABLE };
 	if (!anyPort && !ALLOWED_PORTS.has(url.port) && !(allowLoopback && loopback)) return { ok: false, reason: "Only the standard web ports 80 and 443 can be scanned." };
 	return { ok: true, url };
 };

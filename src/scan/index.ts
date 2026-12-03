@@ -5,10 +5,11 @@ import type { LookupFunction } from "node:net";
 import { pipeline } from "node:stream";
 import type { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import { decodeBody } from "./charset";
 import { parsePage } from "./parse";
 import type { PageFacts } from "./parse";
 import { parseRobots } from "./robots";
-import { BlockedAddressError, checkUrl, portAllowed, resolveSafe, systemResolver } from "./safety";
+import { BlockedAddressError, NOT_SCANNABLE, checkUrl, portAllowed, resolveSafe, systemResolver } from "./safety";
 import type { Resolved, Resolver } from "./safety";
 
 export const USER_AGENT = "HoodwinkSiteScan/0.1";
@@ -29,9 +30,10 @@ export type ScanResult = { ok: true; pages: PageFacts[]; truncated: string[]; he
 class ScanError extends Error {}
 
 const MESSAGES = {
-	blocked: "That address is not public, so it cannot be scanned.",
+	// One message for a name that does not exist and a name that points somewhere private: the answer must not reveal which.
+	blocked: NOT_SCANNABLE,
 	unreachable: "Could not reach that site.",
-	notFound: "That site name could not be found. Check the spelling.",
+	notFound: NOT_SCANNABLE,
 	timeout: "The site took too long to answer.",
 	redirects: "That site redirected too many times.",
 	notHtml: "That address did not return a web page.",
@@ -67,15 +69,6 @@ export const pickLinks = (links: { href: string }[], home: URL, max: number): st
 type Budget = { allowLoopback: boolean; maxBytes: number; requestMs: number; total: AbortSignal; resolve: Resolver; tlsCa?: string };
 
 type Fetched = { url: URL; status: number; contentType: string; headers: Headers; text: string; truncated: boolean };
-
-const decoder = (contentType: string): TextDecoder => {
-	const label = /charset\s*=\s*"?([\w.:-]+)/i.exec(contentType)?.[1] ?? "utf-8";
-	try {
-		return new TextDecoder(label);
-	} catch {
-		return new TextDecoder("utf-8");
-	}
-};
 
 const toHeaders = (res: IncomingMessage): Headers => {
 	const h = new Headers();
@@ -162,7 +155,7 @@ const readCapped = async (res: IncomingMessage, max: number, signal: AbortSignal
 		source.destroy();
 		res.destroy();
 	}
-	return { text: decoder(String(res.headers["content-type"] ?? "")).decode(Buffer.concat(chunks)), truncated };
+	return { text: decodeBody(String(res.headers["content-type"] ?? ""), Buffer.concat(chunks)), truncated };
 };
 
 // Every hop: URL rules, one name lookup, every address checked, connect to the checked address. Redirects are followed by hand.
@@ -176,7 +169,7 @@ const fetchHops = async (start: string, b: Budget, wantBody: (contentType: strin
 		const url = checked.url;
 		const signal = AbortSignal.any([b.total, AbortSignal.timeout(b.requestMs)]);
 		try {
-			const pinned = await raceAbort(resolveSafe(url.hostname, b.allowLoopback, b.resolve), signal);
+			const pinned = await raceAbort(resolveSafe(url.hostname, b.allowLoopback, b.resolve).catch(() => Promise.reject(new ScanError(NOT_SCANNABLE))), signal);
 			if (!portAllowed(url, pinned.address, b.allowLoopback)) throw new ScanError(hop === 0 ? "Only the standard web ports 80 and 443 can be scanned." : MESSAGES.blocked);
 			const res = await connect(url, pinned, b, signal);
 			const status = res.statusCode ?? 0;
