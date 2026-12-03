@@ -36,3 +36,9 @@ Dogfood a local site:
   open http://localhost:3111/?pack=site and scan http://127.0.0.1:4555/
 Tablet: idle 120 s resets everything; the Next customer button clears answers, findings, and stored data.
 bun test, bun x tsc --noEmit, bun run build must all pass.
+
+## Contact for deletion requests, and deleting a person's data by hand
+Build with VITE_CONTACT_EMAIL=name@example.com. Until it is set the Exit screen shows a PLACEHOLDER and the Send button is off, because the consent wording promises deletion by writing to that address.
+Each submission stores consentVersion (src/copy.ts CONSENT_VERSION); the wording for a version is in git history for src/copy.ts.
+To delete a person: stop the server, open data/submissions.jsonl, remove every line whose email matches, then remove the lines in data/events.jsonl whose session matches the session value of those submissions, and start the server again. Each data file stops accepting rows at 10 MiB (507); archive or trim it then. Keep a note of the request date. The duplicate list is rebuilt from the file at start.
+Other env: ALLOWED_HOSTS, TRUST_PROXY, SCAN_ALLOW_LOOPBACK (see Site onboarding above). Limits: 120 events and 10 submissions a minute per client.

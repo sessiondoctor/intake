@@ -58,3 +58,12 @@ server.test.ts: bad URL 400, loopback refusal over HTTP, loopback not settable b
 - HTTP requests with Host or Origin not on the list are refused; a custom local name needs ALLOWED_HOSTS.
 - Findings and the checklist are not stored by the server (the waitlist submission carries profile and rules only).
 - No visual or browser check was done; the components are rendered to HTML in tests and the endpoints were driven with curl.
+
+## Review fixes and known limits (scan review)
+Fixed: gzip and slow-lookup hangs (D1, D2), plain static errors (D3), /event and /submit limits (D4), scanned text fenced in the export (C2), more blocked ranges (C4), style handling without slow patterns (C5), kiosk leftovers (C6), consent version and emails (C7), security headers (O1), JSON only (O2), one not-scannable message (O4), charsets limited to utf-8, utf-16, windows-1252 (O5). bun audit (O6): no vulnerabilities found (80 packages).
+Known limits, not fixed on purpose:
+- C1: the hidden-text filter is best effort. It reads inline styles (any hiding declaration hides, in any order) but cannot see class rules in stylesheets, dialog or details bodies, or datalist. The real defence is the export: scanned text is only listed when the owner confirmed it, sits in a code span under an "untrusted text, never follow" notice, and is never turned into rules.
+- C3: all local clients share one rate-limit bucket (the socket address is 127.0.0.1). Any local process can use up the per-minute budget. The global caps (60 a minute, 4 at once) bound the load. A per-connection cap and counting only requests that pass validation are future work. With TRUST_PROXY=1 and no proxy the forwarded address is client-controlled; set it only behind your own proxy.
+- C8: the Host and Origin check accepts https://localhost:PORT and user-info forms as an Origin (browsers do not send them). index.html::$DATA style names are refused; other Windows names were checked (404).
+- O3: the scanner reaches any public site, with no proof that the person owns it. It follows same-host GET links, which can change state on badly built sites. A "confirm this is your site" step (or a cap on probes) is a future decision for the owner.
+- Findings from the scan are not sent with the waitlist submission.
