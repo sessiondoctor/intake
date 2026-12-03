@@ -1,3 +1,4 @@
+.gitattributes text eol=lf
 deploy/*.sh text eol=lf
 deploy/*.service text eol=lf
 deploy/*.nft text eol=lf
