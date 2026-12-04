@@ -12,7 +12,7 @@ import { parseRobots } from "./robots";
 import { BlockedAddressError, NOT_SCANNABLE, checkUrl, portAllowed, resolveSafe, systemResolver } from "./safety";
 import type { Resolved, Resolver } from "./safety";
 
-export const USER_AGENT = "HoodwinkSiteScan/0.1";
+export const USER_AGENT = "HonestReceiptSiteScan/0.1";
 
 export const LIMITS = { maxPages: 11, maxBytes: 1024 * 1024, requestMs: 8000, totalMs: 20000, maxRedirects: 3, robotsBytes: 256 * 1024 } as const;
 
