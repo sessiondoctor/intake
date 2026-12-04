@@ -6,7 +6,7 @@ import { parseRobots } from "./robots";
 
 const fixture = (name: string): string => readFileSync(join(import.meta.dir, "fixtures", name), "utf8");
 
-const AGENT = "HoodwinkSiteScan/0.1";
+const AGENT = "HonestReceiptSiteScan/0.1";
 
 describe("parseRobots", () => {
 	test("parseRobots honors disallow and allow for the agent and for *", () => {
@@ -17,7 +17,7 @@ describe("parseRobots", () => {
 			"Disallow: /tmp",
 			"Allow: /private/open/",
 			"",
-			"User-agent: HoodwinkSiteScan",
+			"User-agent: HonestReceiptSiteScan",
 			"Disallow: /agent-only/",
 			"",
 			"User-agent: OtherBot",

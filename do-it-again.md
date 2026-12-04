@@ -1,4 +1,4 @@
-# Do it again: hoodwink-intake
+# Do it again: hr-intake
 
 Local only. No deploy, no analytics, no third-party scripts.
 
@@ -46,11 +46,22 @@ Other env: ALLOWED_HOSTS, TRUST_PROXY, SCAN_ALLOW_LOOPBACK (see Site onboarding 
 ## Deploy (hr.tranzium.com)
 Files and steps are in deploy/ (README.md there; the one-time server setup is in the site repository deploy/README.md).
 Build for a sub path: VITE_BASE=/interview/ bun run build (release.sh sets it). Default base is /.
-Dry run: VITE_CONTACT_EMAIL=hello@tranzium.com sh deploy/release.sh HOST /opt/hoodwink-intake   (add --go to transmit, --rollback to go back)
+Dry run: VITE_CONTACT_EMAIL=hello@tranzium.com sh deploy/release.sh HOST /opt/hr-intake   (add --go to transmit, --rollback to go back)
 
 ## Local staging (branch feature/staging)
-The staging harness lives in the hoodwink-site worktree (../hoodwink-site-staging, stage/). It builds this app with VITE_BASE=/interview/ and VITE_CONTACT_EMAIL, runs `bun --no-install serve.ts` on a free loopback port with the production environment (ALLOWED_HOSTS, TRUST_PROXY=1, SCAN_ALLOW_LOOPBACK absent, DATA_DIR in stage/.run/data), and puts a proxy that follows deploy/nginx/*.conf in front.
-cd ../hoodwink-site-staging && bun run stage          (start, Ctrl-C stops)
-cd ../hoodwink-site-staging && bun run stage:verify   (start, run stage/check.ts, stop; exit 1 on any failure)
+The staging harness lives in the site repo (local folder ../hoodwink-site, stage/). It builds this app with VITE_BASE=/interview/ and VITE_CONTACT_EMAIL, runs `bun --no-install serve.ts` on a free loopback port with the production environment (ALLOWED_HOSTS, TRUST_PROXY=1, SCAN_ALLOW_LOOPBACK absent, DATA_DIR in stage/.run/data), and puts a proxy that follows deploy/nginx/*.conf in front.
+cd ../hoodwink-site && bun run stage          (start, Ctrl-C stops)
+cd ../hoodwink-site && bun run stage:verify   (start, run stage/check.ts, stop; exit 1 on any failure)
 Checks here before a release: bun test, bun x tsc --noEmit, bun audit (needs the network; run it on release day from your machine).
-Go-live runbook: ../hoodwink-site-staging/deploy/PRODUCTION-RUNBOOK.md.
+Go-live runbook: ../hoodwink-site/deploy/PRODUCTION-RUNBOOK.md.
+
+## Rename to Honest Receipt (branch feature/rename)
+Product name: Honest Receipt (initials H.R.), company Tranzium Inc. Name lives in src/copy.ts PRODUCT_NAME; EARLY_ACCESS (first line of every export), consentText, and the page title use it.
+Repo name hr-intake. Ops names: system user and group hr-intake, /opt/hr-intake, /var/lib/hr-intake, /etc/hr-intake, hr-intake.service, nft table hr_intake_egress, iptables chain HR_INTAKE_OUT. deploy/hoodwink-intake.service is now deploy/hr-intake.service.
+Scanner user agent is now HonestReceiptSiteScan/0.1 (sites that allow or block the old HoodwinkSiteScan token in robots.txt are not matched any more).
+Consent version is now 2026-12-04-v3 (was 2026-12-02-v2). The consent wording is still awaiting owner approval; it names the product now and says "it" instead of "you".
+Effect on stored data: submissions.jsonl lines keep their old consentVersion value (history, never rewritten). A browser that loaded the old page and submits sends the old version; the server answers 400 "the consent wording has changed; reload the page and agree again" and stores nothing. After reload the new version is sent. No migration needed.
+Storage keys (intake-v1, intake-v1-<pack>, own) and event names carry no old name, so they are unchanged and drafts survive. events.jsonl and submissions.jsonl are unchanged.
+On an existing server: create user/group hr-intake, move /var/lib/hoodwink-intake to /var/lib/hr-intake with chown, copy /etc/hoodwink-intake to /etc/hr-intake, install deploy/hr-intake.service, reload the nft table (rename), systemctl daemon-reload, enable the new unit, remove the old one.
+Local folder names on disk (hoodwink-intake, hoodwink-site) are not renamed; the references above to them stay.
+Test src/name.test.ts builds the UI into a temp folder (NODE_ENV=production) and asserts no "hoodwink" in any case in the bundle and in the exports.

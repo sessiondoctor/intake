@@ -10,6 +10,7 @@ import { createEvent, isOwnSession, shouldSend } from "./logic/events";
 import type { EventType } from "./logic/events";
 import type { Rule } from "./logic/rules";
 import type { Answers } from "./logic/types";
+import { PRODUCT_NAME } from "./copy";
 import { IDLE_LIMIT_MS, keysToClear, resetAll, resetApplies, shouldReset } from "./kiosk";
 import { selectPack, storeKey } from "./packs";
 import { checklistFor, platformOf } from "./scan/checklist";
@@ -46,7 +47,7 @@ const loadSaved = (key: string, count: number): { answers: Answers; step: number
 export const App = () => {
 	const pack = useMemo(() => selectPack(window.location.search, import.meta.env.VITE_PACK), []);
 	useEffect(() => {
-		document.title = pack.title;
+		document.title = `${pack.title} - ${PRODUCT_NAME}`;
 	}, [pack]);
 	const key = storeKey(pack);
 	const saved = useMemo(() => loadSaved(key, pack.questions.length), [key, pack]);
