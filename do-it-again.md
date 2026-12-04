@@ -47,3 +47,10 @@ Other env: ALLOWED_HOSTS, TRUST_PROXY, SCAN_ALLOW_LOOPBACK (see Site onboarding 
 Files and steps are in deploy/ (README.md there; the one-time server setup is in the site repository deploy/README.md).
 Build for a sub path: VITE_BASE=/interview/ bun run build (release.sh sets it). Default base is /.
 Dry run: VITE_CONTACT_EMAIL=hello@tranzium.com sh deploy/release.sh HOST /opt/hoodwink-intake   (add --go to transmit, --rollback to go back)
+
+## Local staging (branch feature/staging)
+The staging harness lives in the hoodwink-site worktree (../hoodwink-site-staging, stage/). It builds this app with VITE_BASE=/interview/ and VITE_CONTACT_EMAIL, runs `bun --no-install serve.ts` on a free loopback port with the production environment (ALLOWED_HOSTS, TRUST_PROXY=1, SCAN_ALLOW_LOOPBACK absent, DATA_DIR in stage/.run/data), and puts a proxy that follows deploy/nginx/*.conf in front.
+cd ../hoodwink-site-staging && bun run stage          (start, Ctrl-C stops)
+cd ../hoodwink-site-staging && bun run stage:verify   (start, run stage/check.ts, stop; exit 1 on any failure)
+Checks here before a release: bun test, bun x tsc --noEmit, bun audit (needs the network; run it on release day from your machine).
+Go-live runbook: ../hoodwink-site-staging/deploy/PRODUCTION-RUNBOOK.md.
