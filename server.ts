@@ -55,17 +55,22 @@ const extraHosts = (v: string | undefined): string[] =>
 		.filter((h) => h !== "");
 
 // Every request: the Host header must be on the list; an Origin, when present, must parse, must not be "null", and must be on the list.
-export const refuseUnlessLocal = (req: Request, allowed: ReadonlySet<string>): void => {
+// With a scheme given (ORIGIN_SCHEME, for example https behind a TLS proxy), the Origin must use that scheme as well.
+export const refuseUnlessLocal = (req: Request, allowed: ReadonlySet<string>, scheme?: string): void => {
 	if (!allowed.has((req.headers.get("host") ?? "").toLowerCase())) throw new HttpError(403, "host not allowed");
 	const origin = req.headers.get("origin");
 	if (origin === null) return;
 	let host: string;
+	let protocol: string;
 	try {
-		host = new URL(origin).host.toLowerCase();
+		const parsed = new URL(origin);
+		host = parsed.host.toLowerCase();
+		protocol = parsed.protocol;
 	} catch {
 		throw new HttpError(403, "origin not allowed");
 	}
 	if (origin === "null" || !allowed.has(host)) throw new HttpError(403, "origin not allowed");
+	if (scheme !== undefined && protocol !== `${scheme}:`) throw new HttpError(403, "origin not allowed");
 };
 
 // The socket address, unless the server is explicitly run behind a proxy (TRUST_PROXY=1): then the last
@@ -187,6 +192,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	// Host values this server answers to. Filled once the port is known. The Host header of a request is never trusted
 	// on its own: a rebinding page controls it, so it must match this fixed list.
 	const allowedHosts = new Set<string>(extraHosts(process.env.ALLOWED_HOSTS));
+	const originScheme = process.env.ORIGIN_SCHEME === "http" || process.env.ORIGIN_SCHEME === "https" ? process.env.ORIGIN_SCHEME : undefined;
 
 	const onEvent = async (req: Request, client: string): Promise<Response> => {
 		if (!eventLimiter.allow(client, Date.now())) return tooMany();
@@ -248,7 +254,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 
 	const answer = async (req: Request, srv: { requestIP: (r: Request) => { address: string } | null }): Promise<Response> => {
 		try {
-			refuseUnlessLocal(req, allowedHosts);
+			refuseUnlessLocal(req, allowedHosts, originScheme);
 			const { pathname } = new URL(req.url);
 			const post = req.method === "POST";
 			if (pathname === "/event" || pathname === "/submit" || pathname === "/scan") {

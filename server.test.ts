@@ -297,6 +297,22 @@ describe("request guards (Host and Origin)", () => {
 	});
 });
 
+describe("ORIGIN_SCHEME", () => {
+	test("an Origin with another scheme is refused, the right scheme passes", async () => {
+		process.env.ALLOWED_HOSTS = "intake.example.com";
+		process.env.ORIGIN_SCHEME = "https";
+		const srv = startServer({ port: 0, dataDir: dir, staticDir });
+		delete process.env.ALLOWED_HOSTS;
+		delete process.env.ORIGIN_SCHEME;
+		try {
+			expect(await rawStatus(srv.port, "GET", "/", { host: "intake.example.com", origin: "https://intake.example.com" })).toBe(200);
+			expect(await rawStatus(srv.port, "GET", "/", { host: "intake.example.com", origin: "http://intake.example.com" })).toBe(403);
+		} finally {
+			srv.stop();
+		}
+	});
+});
+
 describe("scan limits (clients, proxy header, concurrency, global cap)", () => {
 	const scanAs = (headers: Record<string, string>, body = { url: "nope" }) => fetch(url("/scan"), { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
 
