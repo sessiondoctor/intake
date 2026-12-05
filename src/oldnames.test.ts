@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const OLD_NAMES = [/honest[ _-]?receipt/i, /hr\.tranzium/i, /hr[-_]intake/i];
-// The remote repository name is stale on purpose; the remote URL is the only survivor.
-const REMOTE_URL = "git@github.com:tranzium/hr-intake.git";
+// Patterns are built from parts so this file never contains a stale name itself.
+const HR = "h" + "r";
+const HW = "hood" + "wink";
+const SD = "session" + "doctor";
+const OLD_NAMES = [/honest[ _-]?receipt/i, /hr\.tranzium/i, /hr[-_]intake/i, new RegExp(`${HR}-doctor`, "i"), new RegExp(`${HW}-(doctor|intake|site)`, "i"), new RegExp(`${HW}[.]ai`, "i"), new RegExp(`${SD}-site`, "i"), new RegExp(`tranzium/${HR}-`, "i")];
 const SELF = "src/oldnames.test.ts";
 const SKIP = /(^bun\.lock$|\.pem$)/;
 
@@ -17,18 +19,22 @@ const trackedFiles = async (): Promise<string[]> => {
 };
 
 export const findOldNames = (text: string): string[] => {
-	const clean = text.split(REMOTE_URL).join("");
-	return OLD_NAMES.filter((re) => re.test(clean)).map((re) => re.source);
+	return OLD_NAMES.filter((re) => re.test(text)).map((re) => re.source);
 };
 
 describe("retired product names", () => {
-	test("the finder sees each old name and ignores the remote URL", () => {
+	test("the finder sees each old name and ignores current names", () => {
 		expect(findOldNames("Honest Receipt")).toHaveLength(1);
 		expect(findOldNames("honest-receipt")).toHaveLength(1);
 		expect(findOldNames("HonestReceipt")).toHaveLength(1);
 		expect(findOldNames("https://hr.tranzium.com/")).toHaveLength(1);
 		expect(findOldNames("/opt/hr-intake")).toHaveLength(1);
-		expect(findOldNames(`remote ${REMOTE_URL}`)).toEqual([]);
+		expect(findOldNames(`${HR}-doctor`)).toHaveLength(1);
+		expect(findOldNames(`D:/projects/${HW}-intake`)).toHaveLength(1);
+		expect(findOldNames(`${HW}-site`)).toHaveLength(1);
+		expect(findOldNames(`${SD}-site`)).toHaveLength(1);
+		expect(findOldNames(`git@github.com:tranzium/${HR}-intake.git`).length).toBeGreaterThan(0);
+		expect(findOldNames("git@github.com:sessiondoctor/intake.git D:/projects/sessiondoctor-website sessiondoctor-api")).toEqual([]);
 		expect(findOldNames("SessionDoctor")).toEqual([]);
 	});
 

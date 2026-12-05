@@ -1,6 +1,6 @@
 # Intake deploy files
 
-The step-by-step server setup, in order, is in the site repository: `deploy/README.md` (the sessiondoctor-site repository, local folder hoodwink-site). This file explains the intake half.
+The step-by-step server setup, in order, is in the website repository: `deploy/README.md` (the website repository, local folder sessiondoctor-website). This file explains the intake half.
 
 ## Files
 | File | Where it goes on the server | Purpose |
