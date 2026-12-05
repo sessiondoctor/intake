@@ -79,7 +79,7 @@ describe("scanSite", () => {
 		const r = await scanSite(base(), LOCAL);
 		if (!r.ok) throw new Error(r.error);
 		expect(r.pages.length).toBe(1);
-		expect(new Set(agents)).toEqual(new Set(["HonestReceiptSiteScan/0.1"]));
+		expect(new Set(agents)).toEqual(new Set(["SessionDoctorSiteScan/0.1"]));
 	});
 
 	test("scanSite stops at the byte cap and marks truncated", async () => {

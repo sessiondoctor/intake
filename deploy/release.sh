@@ -8,9 +8,9 @@ usage() {
 usage: deploy/release.sh [--go] [--restart] [--keep N] HOST REMOTE_PATH
        deploy/release.sh --rollback [--go] [--restart] HOST REMOTE_PATH
   HOST         ssh target, for example deploy@server.example (never contacted without --go)
-  REMOTE_PATH  absolute directory on the server, for example /opt/hr-intake
+  REMOTE_PATH  absolute directory on the server, for example /opt/sessiondoctor-intake
   --go         actually transmit and switch; without it nothing leaves this machine
-  --restart    after the switch run: sudo -n systemctl restart hr-intake (needs passwordless sudo for that command)
+  --restart    after the switch run: sudo -n systemctl restart sessiondoctor-intake (needs passwordless sudo for that command)
   --keep N     releases to keep (default 3, minimum 2)
   --rollback   point "current" at the release before the current one
 Build values (environment): VITE_CONTACT_EMAIL (required), VITE_CALL_URL (optional; a placeholder shows without it),
@@ -69,9 +69,9 @@ remote() {
 
 restart_cmd() {
 	if [ "$restart" -eq 1 ]; then
-		act ssh "$host" sudo -n systemctl restart hr-intake
+		act ssh "$host" sudo -n systemctl restart sessiondoctor-intake
 	else
-		echo "next: ssh $host sudo systemctl restart hr-intake   (the running process keeps the old release until restarted)"
+		echo "next: ssh $host sudo systemctl restart sessiondoctor-intake   (the running process keeps the old release until restarted)"
 	fi
 }
 

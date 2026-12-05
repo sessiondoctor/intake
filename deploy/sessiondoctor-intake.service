@@ -1,7 +1,7 @@
-# Install as /etc/systemd/system/hr-intake.service, then: systemctl daemon-reload && systemctl enable --now hr-intake
-# Check the hardening score with: systemd-analyze security hr-intake
+# Install as /etc/systemd/system/sessiondoctor-intake.service, then: systemctl daemon-reload && systemctl enable --now sessiondoctor-intake
+# Check the hardening score with: systemd-analyze security sessiondoctor-intake
 [Unit]
-Description=Honest Receipt intake (Bun server, behind nginx on 127.0.0.1)
+Description=SessionDoctor intake (Bun server, behind nginx on 127.0.0.1)
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=60
@@ -9,11 +9,11 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-User=hr-intake
-Group=hr-intake
-# /opt/hr-intake/current is a symlink to a release directory (see release.sh). Restart after every release.
-WorkingDirectory=/opt/hr-intake/current
-EnvironmentFile=/etc/hr-intake/intake.env
+User=sessiondoctor-intake
+Group=sessiondoctor-intake
+# /opt/sessiondoctor-intake/current is a symlink to a release directory (see release.sh). Restart after every release.
+WorkingDirectory=/opt/sessiondoctor-intake/current
+EnvironmentFile=/etc/sessiondoctor-intake/intake.env
 # Belt and braces: even if someone puts it in the env file, the scanner never gets to allow loopback.
 UnsetEnvironment=SCAN_ALLOW_LOOPBACK
 # Bun lives outside any home directory (ProtectHome). Change the path to match: command -v bun
@@ -21,8 +21,8 @@ ExecStart=/usr/local/bin/bun --no-install serve.ts
 Restart=on-failure
 RestartSec=3
 
-# Data: /var/lib/hr-intake, created and owned by the service user, the only writable place.
-StateDirectory=hr-intake
+# Data: /var/lib/sessiondoctor-intake, created and owned by the service user, the only writable place.
+StateDirectory=sessiondoctor-intake
 StateDirectoryMode=0700
 UMask=0077
 # Bun would write a transpiler cache under HOME or TMPDIR; the cache is off so the process needs no other writable path.
@@ -34,7 +34,7 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-ReadWritePaths=/var/lib/hr-intake
+ReadWritePaths=/var/lib/sessiondoctor-intake
 CapabilityBoundingSet=
 AmbientCapabilities=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
@@ -55,7 +55,7 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 # Not set on purpose: MemoryDenyWriteExecute (Bun's JIT needs memory that is writable and executable).
 
-# Limits (tune after watching the real process: systemctl status hr-intake)
+# Limits (tune after watching the real process: systemctl status sessiondoctor-intake)
 MemoryMax=512M
 TasksMax=256
 LimitNOFILE=4096
