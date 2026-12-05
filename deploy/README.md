@@ -1,6 +1,6 @@
 # Intake deploy files
 
-The step-by-step server setup, in order, is in the site repository: `deploy/README.md` (the hr-site repository, local folder hoodwink-site). This file explains the intake half.
+The step-by-step server setup, in order, is in the site repository: `deploy/README.md` (the sessiondoctor-site repository, local folder hoodwink-site). This file explains the intake half.
 
 ## Files
 | File | Where it goes on the server | Purpose |
@@ -31,7 +31,7 @@ sh deploy/release.sh --rollback --go --restart deploy@your-server /opt/sessiondo
 | DATA_DIR | /var/lib/sessiondoctor-intake | the only writable path in the unit |
 | STATIC_DIR | /opt/sessiondoctor-intake/current/dist | the built interview |
 | ALLOWED_HOSTS | sessiondoctor.com | nginx passes the host without a port; the browser Origin is https://sessiondoctor.com, host part matches |
-| TRUST_PROXY | 1 | exactly one proxy hop; nginx overwrites X-Forwarded-For with the address it sees (deploy/nginx/hr-proxy.conf in the site repository) |
+| TRUST_PROXY | 1 | exactly one proxy hop; nginx overwrites X-Forwarded-For with the address it sees (deploy/nginx/sd-proxy.conf in the site repository) |
 | SCAN_ALLOW_LOOPBACK | absent | dogfood only; the unit also unsets it |
 Server code reads the client address from the last X-Forwarded-For entry when TRUST_PROXY=1 (server.ts, clientOf). With nginx overwriting the header there is one entry and it is the TCP peer. If the app were ever reachable without nginx (a firewall hole on port 3111), anyone could send a header and pick the rate-limit bucket. Keep 3111 bound to loopback.
 
