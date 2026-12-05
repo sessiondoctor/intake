@@ -1,4 +1,4 @@
-# Do it again: hr-intake
+# Do it again: sessiondoctor-intake
 
 Local only. No deploy, no analytics, no third-party scripts.
 
@@ -43,10 +43,10 @@ Each submission stores consentVersion (src/copy.ts CONSENT_VERSION); the wording
 To delete a person: stop the server, open data/submissions.jsonl, remove every line whose email matches, then remove the lines in data/events.jsonl whose session matches the session value of those submissions, and start the server again. Each data file stops accepting rows at 10 MiB (507); archive or trim it then. Keep a note of the request date. The duplicate list is rebuilt from the file at start.
 Other env: ALLOWED_HOSTS, TRUST_PROXY, SCAN_ALLOW_LOOPBACK (see Site onboarding above). Limits: 120 events and 10 submissions a minute per client.
 
-## Deploy (hr.tranzium.com)
+## Deploy (sessiondoctor.com)
 Files and steps are in deploy/ (README.md there; the one-time server setup is in the site repository deploy/README.md).
 Build for a sub path: VITE_BASE=/interview/ bun run build (release.sh sets it). Default base is /.
-Dry run: VITE_CONTACT_EMAIL=hello@tranzium.com sh deploy/release.sh HOST /opt/hr-intake   (add --go to transmit, --rollback to go back)
+Dry run: VITE_CONTACT_EMAIL=hello@tranzium.com sh deploy/release.sh HOST /opt/sessiondoctor-intake   (add --go to transmit, --rollback to go back)
 
 ## Local staging (branch feature/staging)
 The staging harness lives in the site repo (local folder ../hoodwink-site, stage/). It builds this app with VITE_BASE=/interview/ and VITE_CONTACT_EMAIL, runs `bun --no-install serve.ts` on a free loopback port with the production environment (ALLOWED_HOSTS, TRUST_PROXY=1, SCAN_ALLOW_LOOPBACK absent, DATA_DIR in stage/.run/data), and puts a proxy that follows deploy/nginx/*.conf in front.
@@ -55,13 +55,17 @@ cd ../hoodwink-site && bun run stage:verify   (start, run stage/check.ts, stop; 
 Checks here before a release: bun test, bun x tsc --noEmit, bun audit (needs the network; run it on release day from your machine).
 Go-live runbook: ../hoodwink-site/deploy/PRODUCTION-RUNBOOK.md.
 
-## Rename to Honest Receipt (branch feature/rename)
-Product name: Honest Receipt (initials H.R.), company Tranzium Inc. Name lives in src/copy.ts PRODUCT_NAME; EARLY_ACCESS (first line of every export), consentText, and the page title use it.
-Repo name hr-intake. Ops names: system user and group hr-intake, /opt/hr-intake, /var/lib/hr-intake, /etc/hr-intake, hr-intake.service, nft table hr_intake_egress, iptables chain HR_INTAKE_OUT. deploy/hoodwink-intake.service is now deploy/hr-intake.service.
-Scanner user agent is now HonestReceiptSiteScan/0.1 (sites that allow or block the old HoodwinkSiteScan token in robots.txt are not matched any more).
-Consent version is now 2026-12-04-v3 (was 2026-12-02-v2). The consent wording is still awaiting owner approval; it names the product now and says "it" instead of "you".
+## Rename to SessionDoctor (branch feature/rename-sessiondoctor)
+Product name: SessionDoctor, company Tranzium Inc. Website host sessiondoctor.com (interview at /interview/), future hosted API host mcp.sessiondoctor.com. Name lives in src/copy.ts PRODUCT_NAME; EARLY_ACCESS (first line of every export), consentText, and the page title use it.
+Ops names: package sessiondoctor-intake, system user and group sessiondoctor-intake, /opt/sessiondoctor-intake, /var/lib/sessiondoctor-intake, /etc/sessiondoctor-intake, sessiondoctor-intake.service, nft table sessiondoctor_intake_egress, iptables chain SD_INTAKE_OUT. The service file was renamed with git mv.
+The git remote stays git@github.com:tranzium/hr-intake.git, so the repository name is stale. This is the only surviving old name; src/oldnames.test.ts allows that URL.
+Scanner user agent is now SessionDoctorSiteScan/0.1 (sites that allow or block the previous token in robots.txt are not matched any more).
+Consent version is now 2026-12-04-v4. The wording changed only by the product name. The consent wording needs owner approval.
 Effect on stored data: submissions.jsonl lines keep their old consentVersion value (history, never rewritten). A browser that loaded the old page and submits sends the old version; the server answers 400 "the consent wording has changed; reload the page and agree again" and stores nothing. After reload the new version is sent. No migration needed.
 Storage keys (intake-v1, intake-v1-<pack>, own) and event names carry no old name, so they are unchanged and drafts survive. events.jsonl and submissions.jsonl are unchanged.
-On an existing server: create user/group hr-intake, move /var/lib/hoodwink-intake to /var/lib/hr-intake with chown, copy /etc/hoodwink-intake to /etc/hr-intake, install deploy/hr-intake.service, reload the nft table (rename), systemctl daemon-reload, enable the new unit, remove the old one.
+On an existing server: create user/group sessiondoctor-intake, move the old /var/lib directory to /var/lib/sessiondoctor-intake with chown, copy the old /etc directory to /etc/sessiondoctor-intake, install deploy/sessiondoctor-intake.service, reload the nft table (rename), systemctl daemon-reload, enable the new unit, remove the old one.
 Local folder names on disk (hoodwink-intake, hoodwink-site) are not renamed; the references above to them stay.
-Test src/name.test.ts builds the UI into a temp folder (NODE_ENV=production) and asserts no "hoodwink" in any case in the bundle and in the exports.
+Test src/name.test.ts builds the UI into a temp folder (NODE_ENV=production) and asserts no "hoodwink" in any case in the bundle and in the exports. Test src/oldnames.test.ts fails when a retired product name appears in any tracked file (bun.lock and PEM fixtures skipped).
+
+
+Rename run (SessionDoctor): bun test twice in the worktree, 292 pass 0 fail both times (35 s, 20 s); bun x tsc --noEmit clean. No flaky failure seen.

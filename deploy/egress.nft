@@ -4,10 +4,10 @@
 # connections from this user to internal networks, loopback services, and cloud metadata.
 # Syntax check: nft -c -f egress.nft     Load: nft -f egress.nft     Persist: include it from /etc/nftables.conf
 # Replies to nginx (loopback, same uid) pass through the established rule. Change the user name if it differs.
-table inet hr_intake_egress {
+table inet sessiondoctor_intake_egress {
 	chain out {
 		type filter hook output priority 0; policy accept;
-		meta skuid != "hr-intake" return
+		meta skuid != "sessiondoctor-intake" return
 		ct state established,related accept
 		# DNS. Ubuntu and Debian with systemd-resolved use a stub resolver on loopback (127.0.0.53). If /etc/resolv.conf
 		# names another server (for example a private 10.x address), allow exactly that address and port 53 here instead.
