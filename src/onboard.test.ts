@@ -156,3 +156,25 @@ describe("the handoff against a real control plane", () => {
 });
 
 const lines = (file: string): string[] => readFileSync(file, "utf8").split("\n").filter(Boolean);
+
+describe("profile bounds match the control plane", () => {
+	test("long profile text is cut to the API limits so the body is never refused for length", () => {
+		const b = buildOnboardBody(row({ profile: { name: "n".repeat(300), kind: "k".repeat(900), summary: "s".repeat(2000), weekly: ["w".repeat(300)], neverList: Array.from({ length: 50 }, () => "z".repeat(300)) } }));
+		const p = b?.profile as { name: string; kind: string; summary: string; weekly: string[]; neverList: string[] };
+		expect(p.name.length).toBe(300);
+		expect(p.kind.length).toBe(500);
+		expect(p.summary.length).toBe(500);
+		expect(p.weekly[0].length).toBe(200);
+		expect(p.neverList.every((x) => x.length === 200)).toBe(true);
+	});
+	test("a 600-character summary is accepted by the real control plane", async () => {
+		const api = await startApi();
+		try {
+			const key = JSON.parse(readFileSync(api.keyFile, "utf8")).service_key as string;
+			const body = buildOnboardBody(row({ profile: { name: "Sunrise Cafe", summary: "s".repeat(600), weekly: ["w".repeat(250)] } }))!;
+			expect(await callOnboard({ apiUrl: api.url, serviceKey: key }, body)).toMatchObject({ ok: true });
+		} finally {
+			api.stop();
+		}
+	});
+});

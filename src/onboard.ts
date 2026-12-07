@@ -26,6 +26,14 @@ export const readServiceKey = (file: string): string | null => {
 	}
 };
 
+// The interview keeps longer text than the control plane takes (summary 2000 against 500, list items 300 against 200); cut to the control plane limits.
+const boundProfile = (profile: Record<string, unknown>): Record<string, unknown> => {
+	const out: Record<string, unknown> = { ...profile };
+	for (const key of ["name", "kind", "summary"]) if (typeof out[key] === "string") out[key] = (out[key] as string).slice(0, 500);
+	for (const key of ["weekly", "neverList"]) if (Array.isArray(out[key])) out[key] = (out[key] as unknown[]).slice(0, 50).map((x) => (typeof x === "string" ? x.slice(0, 200) : x));
+	return out;
+};
+
 // Pure. Null when there is nothing to onboard: no profile name, or a pack the control plane does not know.
 export const buildOnboardBody = (row: SubmissionRow): OnboardBody | null => {
 	const name = typeof row.profile?.name === "string" ? row.profile.name.trim().slice(0, MAX_BUSINESS_NAME) : "";
@@ -37,7 +45,7 @@ export const buildOnboardBody = (row: SubmissionRow): OnboardBody | null => {
 		owner_name: (row.ownerName === undefined ? null : cleanOwnerName(row.ownerName)) ?? (row.email.split("@")[0] || "owner"),
 		owner_email: row.email,
 		consent_version: row.consentVersion,
-		profile: row.profile,
+		profile: boundProfile(row.profile),
 		rules: row.rules ?? [],
 	};
 };
