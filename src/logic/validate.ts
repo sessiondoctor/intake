@@ -90,3 +90,12 @@ export const cleanRules = (v: unknown): StoredRule[] | null => {
 	}
 	return out;
 };
+
+// A stable id for one visitor in one session, for the control plane. A hash, so it holds neither the session nor the email.
+export const submissionId = (session: string, email: string): string => `sub_${new Bun.CryptoHasher("sha256").update(`${session}|${email}`).digest("hex").slice(0, 40)}`;
+
+// The owner name: optional, trimmed, 1 to 200 characters of text. Null when present but not usable.
+export const cleanOwnerName = (v: unknown): string | null => {
+	if (typeof v !== "string" || v.trim().length < 1 || v.trim().length > 200) return null;
+	return neutralize(v) || null;
+};

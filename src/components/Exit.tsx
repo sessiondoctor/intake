@@ -26,6 +26,7 @@ export const download = (name: string, markdown: string): void => {
 
 export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onNextCustomer }: Props) => {
 	const [email, setEmail] = useState("");
+	const [ownerName, setOwnerName] = useState("");
 	const [consent, setConsent] = useState(false);
 	const [message, setMessage] = useState("");
 	const [sent, setSent] = useState(false);
@@ -38,7 +39,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 		if (!consent) return setMessage("Please tick the box to agree before sending.");
 		if (sentEmails.current.has(clean)) return setMessage("This email was already sent. Thank you.");
 		try {
-			const res = await fetch(api("submit"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: clean, consent: true, consentVersion: CONSENT_VERSION, session, pack: pack.id, profile, rules }) });
+			const res = await fetch(api("submit"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: clean, ...(ownerName.trim() ? { ownerName: ownerName.trim() } : {}), consent: true, consentVersion: CONSENT_VERSION, session, pack: pack.id, profile, rules }) });
 			if (!res.ok) return setMessage("Sorry, that could not be sent. Your answers are kept. Please try again.");
 			sentEmails.current.add(clean);
 			setSent(true);
@@ -62,6 +63,10 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 				<label>
 					Email address
 					<input type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} disabled={sent} />
+				</label>
+				<label>
+					Your name (optional)
+					<input type="text" autoComplete="off" maxLength={200} value={ownerName} onChange={(e) => setOwnerName(e.target.value)} disabled={sent} />
 				</label>
 				<label className="option">
 					<input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} disabled={sent} />

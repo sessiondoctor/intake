@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cleanProfile, cleanRules, clampAt, isSession, neutralize, rememberBounded } from "./validate";
+import { cleanProfile, cleanRules, clampAt, isSession, neutralize, rememberBounded, submissionId } from "./validate";
 
 const LS = String.fromCharCode(0x2028);
 const PS = String.fromCharCode(0x2029);
@@ -69,5 +69,21 @@ describe("rememberBounded", () => {
 		expect(rememberBounded(set, "a", 2)).toBe(false);
 		for (let i = 0; i < 5000; i++) rememberBounded(set, "k" + i, 100);
 		expect(set.size).toBe(100);
+	});
+});
+
+describe("submissionId", () => {
+	test("is stable, differs per input and matches the API pattern", () => {
+		const id = submissionId("s1", "a@b.co");
+		expect(submissionId("s1", "a@b.co")).toBe(id);
+		expect(submissionId("s2", "a@b.co")).not.toBe(id);
+		expect(submissionId("s1", "c@b.co")).not.toBe(id);
+		expect(id).toMatch(/^sub_[0-9a-f]{40}$/);
+		expect(id).toMatch(/^[A-Za-z0-9._:-]{1,100}$/);
+	});
+	test("does not contain the session or the email", () => {
+		const id = submissionId("session-visible", "owner@example.com");
+		expect(id).not.toContain("session-visible");
+		expect(id).not.toContain("owner");
 	});
 });

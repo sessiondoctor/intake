@@ -76,6 +76,18 @@ describe("server", () => {
 		expect(typeof row.at).toBe("number");
 	});
 
+	test("POST /submit stores a trimmed ownerName and refuses a bad one", async () => {
+		const base = { email: "a@b.co", consent: true, consentVersion: CONSENT_VERSION, session: "s1" };
+		expect((await post("/submit", JSON.stringify({ ...base, ownerName: "  Joe Owner  " }))).status).toBe(200);
+		expect(JSON.parse(lines("submissions.jsonl")[0]).ownerName).toBe("Joe Owner");
+		for (const [i, bad] of [5, "", "   ", "x".repeat(201), ["a"]].entries()) {
+			const res = await post("/submit", JSON.stringify({ ...base, email: `b${i}@b.co`, ownerName: bad }));
+			expect(res.status).toBe(400);
+			expect((await res.json()).error).toBe("invalid owner name");
+		}
+		expect(lines("submissions.jsonl").length).toBe(1);
+	});
+
 	test("a second submit with the same email and session is ignored", async () => {
 		const body = JSON.stringify({ email: "a@b.co", consent: true, consentVersion: CONSENT_VERSION, session: "s1" });
 		await post("/submit", body);

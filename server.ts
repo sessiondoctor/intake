@@ -4,7 +4,8 @@ import { CONSENT_VERSION } from "./src/copy";
 import { isEventType, isValidEmail } from "./src/logic/events";
 import { clientKey, createRateLimiter } from "./src/logic/ratelimit";
 import { DEFAULT_PACK_ID, isPackId } from "./src/packs";
-import { cleanProfile, cleanRules, clampAt, isSession, rememberBounded } from "./src/logic/validate";
+import { cleanOwnerName, cleanProfile, cleanRules, clampAt, isSession, rememberBounded } from "./src/logic/validate";
+import { handOff, type HandoffConfig, readServiceKey, type SubmissionRow } from "./src/onboard";
 import { scanSite } from "./src/scan";
 
 export const MAX_BODY_BYTES = 20 * 1024;
@@ -14,7 +15,7 @@ export const SCAN_CONCURRENCY = 4;
 export const SCAN_GLOBAL_PER_MINUTE = 60;
 const MAX_URL_LENGTH = 2048;
 
-export type ServerOptions = { port: number; dataDir: string; staticDir?: string; hostname?: string; bodyDeadlineMs?: number; maxFileBytes?: number };
+export type ServerOptions = { port: number; dataDir: string; handoff?: HandoffConfig; staticDir?: string; hostname?: string; bodyDeadlineMs?: number; maxFileBytes?: number };
 
 export const EVENT_LIMIT = 120;
 export const SUBMIT_LIMIT = 10;
@@ -160,7 +161,7 @@ const staticFile = (staticDir: string | undefined, pathname: string): Response =
 	return info?.isFile() && info.size > 0 ? new Response(Bun.file(target)) : json(404, { error: "not found" });
 };
 
-export const startServer = (opts: ServerOptions): { stop(): void; port: number } => {
+export const startServer = (opts: ServerOptions): { stop(): void; port: number; idle(): Promise<void> } => {
 	const deadlineMs = opts.bodyDeadlineMs ?? BODY_DEADLINE_MS;
 	let bodyReads = 0;
 	mkdirSync(opts.dataDir, { recursive: true });
@@ -172,6 +173,17 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 	};
 	// Duplicate check for submissions: bounded in memory, rebuilt from the file at start so a restart does not forget.
 	const seen = new Set<string>();
+	// Hand a stored row to the control plane after the answer is built. Off unless configured; a missing key file turns it off with one log line.
+	const serviceKey = opts.handoff ? readServiceKey(opts.handoff.keyFile) : null;
+	if (opts.handoff && serviceKey === null) console.error("sessiondoctor intake: service key file unreadable; onboarding is off");
+	const pending = new Set<Promise<unknown>>();
+	const handOffLater = (row: SubmissionRow) => {
+		if (!opts.handoff || serviceKey === null) return;
+		const p: Promise<unknown> = handOff({ apiUrl: opts.handoff.apiUrl, serviceKey }, opts.dataDir, row)
+			.catch(() => console.error("sessiondoctor intake: onboard failed"))
+			.finally(() => pending.delete(p));
+		pending.add(p);
+	};
 	const submissionsFile = join(opts.dataDir, "submissions.jsonl");
 	if (existsSync(submissionsFile)) {
 		for (const line of readFileSync(submissionsFile, "utf8").split("\n")) {
@@ -213,13 +225,17 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 		const email = b.email.trim().toLowerCase();
 		if (b.session !== undefined && !isSession(b.session)) throw new HttpError(400, "invalid session");
 		const session = b.session ?? "";
+		const ownerName = b.ownerName === undefined ? undefined : cleanOwnerName(b.ownerName);
+		if (ownerName === null) throw new HttpError(400, "invalid owner name");
 		const pack = packOf(b.pack);
 		const profile = b.profile === undefined || b.profile === null ? null : cleanProfile(b.profile);
 		const rules = b.rules === undefined || b.rules === null ? null : cleanRules(b.rules);
 		if ((b.profile !== undefined && b.profile !== null && profile === null) || (b.rules !== undefined && b.rules !== null && rules === null)) throw new HttpError(400, "invalid profile or rules");
 		const key = `${session}|${email}`;
 		if (seen.has(key)) return json(200, { ok: true, duplicate: true });
-		append("submissions.jsonl", { email, consent: true, consentVersion: CONSENT_VERSION, session, pack, at: Date.now(), profile, rules });
+		const stored = { email, ...(ownerName === undefined ? {} : { ownerName }), consent: true, consentVersion: CONSENT_VERSION, session, pack, at: Date.now(), profile, rules };
+		append("submissions.jsonl", stored);
+		handOffLater(stored);
 		rememberBounded(seen, key, MAX_SEEN);
 		return json(200, { ok: true });
 	};
@@ -286,5 +302,8 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 
 	for (const h of LOCAL_NAMES) allowedHosts.add(`${h}:${server.port}`);
 	if (server.port === 80) for (const h of LOCAL_NAMES) allowedHosts.add(h);
-	return { stop: () => void server.stop(true), port: server.port as number };
+	const idle = async () => {
+		while (pending.size > 0) await Promise.allSettled([...pending]);
+	};
+	return { stop: () => void server.stop(true), port: server.port as number, idle };
 };
