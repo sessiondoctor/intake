@@ -4,7 +4,7 @@ import { CONSENT_VERSION } from "./src/copy";
 import { isEventType, isValidEmail } from "./src/logic/events";
 import { clientKey, createRateLimiter } from "./src/logic/ratelimit";
 import { DEFAULT_PACK_ID, isPackId } from "./src/packs";
-import { cleanProfile, cleanRules, clampAt, isSession, rememberBounded } from "./src/logic/validate";
+import { cleanOwnerName, cleanProfile, cleanRules, clampAt, isSession, rememberBounded } from "./src/logic/validate";
 import { scanSite } from "./src/scan";
 
 export const MAX_BODY_BYTES = 20 * 1024;
@@ -213,13 +213,15 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number }
 		const email = b.email.trim().toLowerCase();
 		if (b.session !== undefined && !isSession(b.session)) throw new HttpError(400, "invalid session");
 		const session = b.session ?? "";
+		const ownerName = b.ownerName === undefined ? undefined : cleanOwnerName(b.ownerName);
+		if (ownerName === null) throw new HttpError(400, "invalid owner name");
 		const pack = packOf(b.pack);
 		const profile = b.profile === undefined || b.profile === null ? null : cleanProfile(b.profile);
 		const rules = b.rules === undefined || b.rules === null ? null : cleanRules(b.rules);
 		if ((b.profile !== undefined && b.profile !== null && profile === null) || (b.rules !== undefined && b.rules !== null && rules === null)) throw new HttpError(400, "invalid profile or rules");
 		const key = `${session}|${email}`;
 		if (seen.has(key)) return json(200, { ok: true, duplicate: true });
-		append("submissions.jsonl", { email, consent: true, consentVersion: CONSENT_VERSION, session, pack, at: Date.now(), profile, rules });
+		append("submissions.jsonl", { email, ...(ownerName === undefined ? {} : { ownerName }), consent: true, consentVersion: CONSENT_VERSION, session, pack, at: Date.now(), profile, rules });
 		rememberBounded(seen, key, MAX_SEEN);
 		return json(200, { ok: true });
 	};
