@@ -69,3 +69,12 @@ Test src/name.test.ts builds the UI into a temp folder (NODE_ENV=production) and
 
 
 Rename run (SessionDoctor): bun test twice in the worktree, 292 pass 0 fail both times (35 s, 20 s); bun x tsc --noEmit clean. No flaky failure seen.
+
+Control plane handoff (SessionDoctor):
+- Off unless both SESSIONDOCTOR_API_URL and SESSIONDOCTOR_SERVICE_KEY_FILE are set (see .env.example). A missing or unreadable key file turns it off with one log line.
+- Service key: in the sessiondoctor-api repo run `bun scripts/add-service-key.ts --name intake --keys .keys --apply`; point SESSIONDOCTOR_SERVICE_KEY_FILE at `.keys/intake-service.json`. The key is never printed or logged.
+- /submit writes the row to data/submissions.jsonl, then (after answering) calls POST /v1/onboard. The visitor always sees received. Submission id = `sub_` plus a hash of session and email; the owner name is the optional "Your name" field, else the email local part; the business name is the profile name; no operator.
+- Outcomes append to data/onboarded.jsonl: done, skipped (no profile name or an unknown pack), failed (the API refused: 400 or 409, with its code). A transient failure (API down, 401, timeout) records nothing, so the row stays pending.
+- Retry: `bun run onboard-pending -- --data data` counts pending rows (dry run, ids only). Add `--apply` to send them. `--api-url` and `--key-file` override the env.
+- Tests start the real sibling control plane (test-support/api.ts). Set SESSIONDOCTOR_API_DIR if the API repo is not a sibling folder.
+- Consent: the stored wording covers contact about the waitlist. It does not yet say an account is created and a sign-in link emailed. The wording and CONSENT_VERSION are the owner's decision before the handoff is switched on.

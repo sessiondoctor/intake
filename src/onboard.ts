@@ -94,3 +94,24 @@ export const handOff = async (cfg: { apiUrl: string; serviceKey: string }, dataD
 	console.error(`sessiondoctor intake: onboard not completed (${outcome.code}); the row stays pending`);
 	return null;
 };
+
+// Rows in submissions.jsonl with no recorded outcome, by submission id. A damaged line is skipped.
+export const pendingRows = (dataDir: string): { id: string; row: SubmissionRow }[] => {
+	const file = join(dataDir, "submissions.jsonl");
+	if (!existsSync(file)) return [];
+	const done = readOnboarded(dataDir);
+	const out: { id: string; row: SubmissionRow }[] = [];
+	const seen = new Set<string>();
+	for (const line of readFileSync(file, "utf8").split("\n")) {
+		try {
+			const row = JSON.parse(line) as SubmissionRow;
+			if (typeof row.email !== "string" || typeof row.session !== "string") continue;
+			const id = submissionId(row.session, row.email);
+			if (!done.has(id) && !seen.has(id)) out.push({ id, row });
+			seen.add(id);
+		} catch {
+			// skipped
+		}
+	}
+	return out;
+};
