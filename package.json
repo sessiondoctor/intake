@@ -1,5 +1,10 @@
 {
 	"name": "sessiondoctor-intake",
+	"description": "SessionDoctor interview service: a guided interview and website scan, served by Bun.",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/sessiondoctor/intake.git"
+	},
 	"private": true,
 	"version": "0.0.0",
 	"type": "module",

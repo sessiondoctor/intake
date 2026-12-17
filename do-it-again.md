@@ -46,14 +46,14 @@ Other env: ALLOWED_HOSTS, TRUST_PROXY, SCAN_ALLOW_LOOPBACK (see Site onboarding 
 ## Deploy (sessiondoctor.com)
 Files and steps are in deploy/ (README.md there; the one-time server setup is in the site repository deploy/README.md).
 Build for a sub path: VITE_BASE=/interview/ bun run build (release.sh sets it). Default base is /.
-Dry run: VITE_CONTACT_EMAIL=hello@tranzium.com sh deploy/release.sh HOST /opt/sessiondoctor-intake   (add --go to transmit, --rollback to go back)
+Dry run: VITE_CONTACT_EMAIL=hello@sessiondoctor.com sh deploy/release.sh HOST /opt/sessiondoctor-intake   (add --go to transmit, --rollback to go back)
 
 ## Local staging (branch feature/staging)
-The staging harness lives in the website repo (local folder ../sessiondoctor-website, stage/). It builds this app with VITE_BASE=/interview/ and VITE_CONTACT_EMAIL, runs `bun --no-install serve.ts` on a free loopback port with the production environment (ALLOWED_HOSTS, TRUST_PROXY=1, SCAN_ALLOW_LOOPBACK absent, DATA_DIR in stage/.run/data), and puts a proxy that follows deploy/nginx/*.conf in front.
-cd ../sessiondoctor-website && bun run stage          (start, Ctrl-C stops)
-cd ../sessiondoctor-website && bun run stage:verify   (start, run stage/check.ts, stop; exit 1 on any failure)
+The staging harness lives in the SessionDoctor website repository (stage/ folder). It builds this app with VITE_BASE=/interview/ and VITE_CONTACT_EMAIL, runs `bun --no-install serve.ts` on a free loopback port with the production environment (ALLOWED_HOSTS, TRUST_PROXY=1, SCAN_ALLOW_LOOPBACK absent, DATA_DIR in stage/.run/data), and puts a proxy that follows deploy/nginx/*.conf in front.
+In the website repository: bun run stage          (start, Ctrl-C stops)
+In the website repository: bun run stage:verify   (start, run stage/check.ts, stop; exit 1 on any failure)
 Checks here before a release: bun test, bun x tsc --noEmit, bun audit (needs the network; run it on release day from your machine).
-Go-live runbook: ../sessiondoctor-website/deploy/PRODUCTION-RUNBOOK.md.
+Go-live runbook: deploy/PRODUCTION-RUNBOOK.md in the website repository.
 
 ## Rename to SessionDoctor (branch feature/rename-sessiondoctor)
 Product name: SessionDoctor, company Tranzium Inc. Website host sessiondoctor.com (interview at /interview/), future hosted API host mcp.sessiondoctor.com. Name lives in src/copy.ts PRODUCT_NAME; EARLY_ACCESS (first line of every export), consentText, and the page title use it.
@@ -64,7 +64,7 @@ Consent version is now 2026-12-04-v4. The wording changed only by the product na
 Effect on stored data: submissions.jsonl lines keep their old consentVersion value (history, never rewritten). A browser that loaded the old page and submits sends the old version; the server answers 400 "the consent wording has changed; reload the page and agree again" and stores nothing. After reload the new version is sent. No migration needed.
 Storage keys (intake-v1, intake-v1-<pack>, own) and event names carry no old name, so they are unchanged and drafts survive. events.jsonl and submissions.jsonl are unchanged.
 On an existing server: create user/group sessiondoctor-intake, move the old /var/lib directory to /var/lib/sessiondoctor-intake with chown, copy the old /etc directory to /etc/sessiondoctor-intake, install deploy/sessiondoctor-intake.service, reload the nft table (rename), systemctl daemon-reload, enable the new unit, remove the old one.
-Local folders are flat siblings under D:/projects: sessiondoctor-doctor, sessiondoctor-intake (this repo), sessiondoctor-website, sessiondoctor-api (control plane). In printed clone instructions the directory is the repo name (cd doctor, cd intake).
+The SessionDoctor repositories are doctor, intake (this repo), website, and api (control plane). In printed clone instructions the directory is the repo name (cd doctor, cd intake).
 Test src/name.test.ts builds the UI into a temp folder (NODE_ENV=production) and asserts no "hoodwink" in any case in the bundle and in the exports. Test src/oldnames.test.ts fails when a retired product name or a stale repo or folder name appears in any tracked file (bun.lock and PEM fixtures skipped).
 
 
@@ -76,5 +76,5 @@ Control plane handoff (SessionDoctor):
 - /submit writes the row to data/submissions.jsonl, then (after answering) calls POST /v1/onboard. The visitor always sees received. Submission id = `sub_` plus a hash of session and email; the owner name is the optional "Your name" field, else the email local part; the business name is the profile name; no operator.
 - Outcomes append to data/onboarded.jsonl: done, skipped (no profile name or an unknown pack), failed (the API refused: 400 or 409, with its code). A transient failure (API down, 401, timeout) records nothing, so the row stays pending.
 - Retry: `bun run onboard-pending -- --data data` counts pending rows (dry run, ids only). Add `--apply` to send them. `--api-url` and `--key-file` override the env.
-- Tests start the real sibling control plane (test-support/api.ts). Set SESSIONDOCTOR_API_DIR if the API repo is not a sibling folder.
+- Tests start the real control plane (test-support/api.ts). Set SESSIONDOCTOR_API_DIR to the folder of the control plane checkout.
 - Consent: the stored wording covers contact about the waitlist. It does not yet say an account is created and a sign-in link emailed. The wording and CONSENT_VERSION are the owner's decision before the handoff is switched on.

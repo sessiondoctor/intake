@@ -1,6 +1,6 @@
 # Intake deploy files
 
-The step-by-step server setup, in order, is in the website repository: `deploy/README.md` (the website repository, local folder sessiondoctor-website). This file explains the intake half.
+The step-by-step server setup, in order, is in the deploy guide of the SessionDoctor website repository. This file explains the intake half.
 
 ## Files
 | File | Where it goes on the server | Purpose |
@@ -15,8 +15,8 @@ The app is served at https://sessiondoctor.com/interview/. nginx strips the pref
 
 ## Release
 ```
-VITE_CONTACT_EMAIL=hello@tranzium.com VITE_CALL_URL=<booking link> sh deploy/release.sh deploy@your-server /opt/sessiondoctor-intake          # dry run
-VITE_CONTACT_EMAIL=hello@tranzium.com VITE_CALL_URL=<booking link> sh deploy/release.sh --go --restart deploy@your-server /opt/sessiondoctor-intake
+VITE_CONTACT_EMAIL=hello@sessiondoctor.com VITE_CALL_URL=<booking link> sh deploy/release.sh deploy@your-server /opt/sessiondoctor-intake          # dry run
+VITE_CONTACT_EMAIL=hello@sessiondoctor.com VITE_CALL_URL=<booking link> sh deploy/release.sh --go --restart deploy@your-server /opt/sessiondoctor-intake
 sh deploy/release.sh --rollback --go --restart deploy@your-server /opt/sessiondoctor-intake
 ```
 - The dry run builds, installs production dependencies from bun.lock into a temporary folder, checks that the server code loads, and prints every command it would run. It contacts nothing.
