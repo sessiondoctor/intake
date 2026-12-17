@@ -42,3 +42,7 @@ Set by name; values are never committed. See `.env.example` and `deploy/intake.e
 - [do-it-again.md](do-it-again.md): how this repository was built and run
 - [PACKS.md](PACKS.md): interview packs
 - [SECURITY.md](SECURITY.md): reporting a vulnerability
+
+## License
+
+PolyForm Shield 1.0.0. Use it freely, including in a business. Do not use it to build a product that competes with SessionDoctor. See [LICENSE](LICENSE).

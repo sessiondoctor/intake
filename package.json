@@ -6,6 +6,7 @@
 		"url": "git+https://github.com/sessiondoctor/intake.git"
 	},
 	"private": true,
+	"license": "PolyForm-Shield-1.0.0",
 	"version": "0.0.0",
 	"type": "module",
 	"scripts": {
