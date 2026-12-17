@@ -43,7 +43,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 			if (!res.ok) return setMessage("Sorry, that could not be sent. Your answers are kept. Please try again.");
 			sentEmails.current.add(clean);
 			setSent(true);
-			setMessage("Thank you. You are on the waitlist.");
+			setMessage("Thank you. We are setting up your workspace and will email you a sign-in link.");
 			track("email_given");
 		} catch {
 			setMessage("Sorry, that could not be sent. Your answers are kept. Please try again.");
@@ -58,7 +58,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 				Download profile and rules
 			</button>
 			<p className="small">The file is saved in this device's Downloads folder. It stays there after Next customer. Delete it from Downloads if the device is shared.</p>
-			<h2>Join the waitlist (optional)</h2>
+			<h2>Create your workspace (optional)</h2>
 			<form onSubmit={submit} noValidate>
 				<label>
 					Email address

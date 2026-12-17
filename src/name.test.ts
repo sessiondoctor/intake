@@ -12,7 +12,7 @@ describe("product name", () => {
 	test("the name, early access line, and consent version are the agreed ones", () => {
 		expect(PRODUCT_NAME).toBe("SessionDoctor");
 		expect(EARLY_ACCESS.startsWith("SessionDoctor early access.")).toBe(true);
-		expect(CONSENT_VERSION).toBe("2026-12-04-v4");
+		expect(CONSENT_VERSION).toBe("2026-12-17-v5");
 		expect(consentText("a@b.co")).toContain("SessionDoctor may store");
 	});
 
