@@ -86,4 +86,14 @@ describe("landing", () => {
 		expect(html).toContain('href="?pack=software"');
 		expect(html).not.toContain('href="?pack=shop"');
 	});
+
+	test("Start over shows only when something is saved, as an in-page control", () => {
+		const fresh = renderToString(<Landing pack={PACKS.shop} onStart={() => undefined} hasSaved={false} onStartOver={() => undefined} />);
+		expect(fresh).not.toContain("Start over");
+		expect(fresh).toContain("Start</button>");
+		const saved = renderToString(<Landing pack={PACKS.shop} onStart={() => undefined} hasSaved={true} onStartOver={() => undefined} />);
+		expect(saved).toContain("Start over");
+		expect(saved).toContain("Continue");
+		expect(saved).not.toContain("Yes, clear them");
+	});
 });

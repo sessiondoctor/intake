@@ -12,7 +12,7 @@ import type { EventType } from "./logic/events";
 import type { Rule } from "./logic/rules";
 import type { Answers } from "./logic/types";
 import { PRODUCT_NAME } from "./copy";
-import { IDLE_LIMIT_MS, keysToClear, resetAll, resetApplies, shouldReset } from "./kiosk";
+import { IDLE_LIMIT_MS, keysToClear, kioskMode, resetAll, resetApplies, shouldReset } from "./kiosk";
 import { selectPack, storeKey } from "./packs";
 import { checklistFor, platformOf } from "./scan/checklist";
 import { buildFindings } from "./scan/findings";
@@ -61,6 +61,7 @@ export const App = () => {
 	const lastActivity = useRef(Date.now());
 	const hasData = Object.keys(answers).length > 0 || scanState !== null;
 	const session = useRef(newSession()).current;
+	const kiosk = useMemo(() => kioskMode(window.location.search), []);
 	const own = useMemo(() => isOwnSession(window.location.search, readStore("own")), []);
 
 	const track = useCallback(
@@ -112,7 +113,7 @@ export const App = () => {
 	}, [key, scanKey]);
 
 	useEffect(() => {
-		if (!pack.scan || !resetApplies(stage, hasData, false)) return;
+		if (!resetApplies(kiosk, stage, hasData, false)) return;
 		const touch = () => {
 			lastActivity.current = Date.now();
 		};
@@ -125,10 +126,19 @@ export const App = () => {
 			for (const e of events) window.removeEventListener(e, touch);
 			window.clearInterval(timer);
 		};
-	}, [pack, stage, hasData, nextCustomer]);
+	}, [kiosk, stage, hasData, nextCustomer]);
 
-	// A shared tablet: going back to the start clears what this owner entered. Other packs keep their resume behaviour.
-	const toLanding = () => (pack.scan ? nextCustomer() : setStage("landing"));
+	// Kiosk mode (shared tablet): going back to the start clears what this owner entered. Otherwise saved answers stay.
+	const toLanding = () => (kiosk ? nextCustomer() : setStage("landing"));
+
+	// Clears only this pack's saved answers and scan results; the page state is reset in place.
+	const startOver = () => {
+		resetAll(window.localStorage, [key, scanKey]);
+		setAnswers({});
+		setStep(0);
+		setScanState(null);
+		setRules([]);
+	};
 
 	const askReset = () => {
 		if (window.confirm("Clear every answer and finding on this tablet and start the next customer? Anything not downloaded is lost.")) nextCustomer();
@@ -149,19 +159,19 @@ export const App = () => {
 		<main className="page">
 			<ThemeSwitch />
 			{own && <p className="own">Own session: no events are sent.</p>}
-			{pack.scan && resetApplies(stage, hasData, false) && (
+			{resetApplies(kiosk, stage, hasData, false) && (
 				<p className="row">
 					<button type="button" onClick={askReset}>
 						Next customer
 					</button>
 				</p>
 			)}
-			{stage === "landing" && <Landing pack={pack} onStart={start} hasSaved={Object.keys(saved.answers).length > 0} />}
+			{stage === "landing" && <Landing pack={pack} onStart={start} hasSaved={Object.keys(answers).length > 0} onStartOver={startOver} />}
 			{stage === "scan" && <Scan onResult={onScanned} onSkip={() => setStage("interview")} onBack={toLanding} />}
 			{stage === "findings" && scanState && <Findings findings={scanState.findings} onChange={onFindings} onBack={() => setStage("scan")} onNext={() => setStage("interview")} />}
 			{stage === "interview" && <Interview questions={pack.questions} answers={answers} step={step} onChange={onAnswers} onDone={finish} onExit={toLanding} />}
 			{stage === "results" && <Results profile={profile} rules={rules} onRules={setRules} track={track} onBack={() => setStage("interview")} onNext={() => setStage("exit")} checklist={checklist} />}
-			{stage === "exit" && <Exit pack={pack} profile={profile} rules={rules} session={session} track={track} onBack={() => setStage("results")} extras={extras} onNextCustomer={pack.scan ? askReset : undefined} />}
+			{stage === "exit" && <Exit pack={pack} profile={profile} rules={rules} session={session} track={track} onBack={() => setStage("results")} extras={extras} onNextCustomer={kiosk ? askReset : undefined} />}
 		</main>
 	);
 };

@@ -1,10 +1,33 @@
+import { useState } from "react";
 import { EARLY_ACCESS } from "../copy";
 import { PACKS } from "../packs";
 import type { Pack } from "../packs/types";
 
-type Props = { pack: Pack; onStart: () => void; hasSaved: boolean };
+type Props = { pack: Pack; onStart: () => void; hasSaved: boolean; onStartOver?: () => void };
 
-export const Landing = ({ pack, onStart, hasSaved }: Props) => (
+// Two steps in the page, no browser dialog: Start over asks, then clears.
+const StartOver = ({ onConfirm }: { onConfirm: () => void }) => {
+	const [asking, setAsking] = useState(false);
+	return asking ? (
+		<p className="small">
+			Clear the answers saved in this browser?{" "}
+			<button type="button" onClick={onConfirm}>
+				Yes, clear them
+			</button>{" "}
+			<button type="button" onClick={() => setAsking(false)}>
+				Keep them
+			</button>
+		</p>
+	) : (
+		<p className="small">
+			<button type="button" onClick={() => setAsking(true)}>
+				Start over
+			</button>
+		</p>
+	);
+};
+
+export const Landing = ({ pack, onStart, hasSaved, onStartOver }: Props) => (
 	<section className="card">
 		<h1>{pack.headline}</h1>
 		<p>{pack.valueLine}</p>
@@ -23,5 +46,6 @@ export const Landing = ({ pack, onStart, hasSaved }: Props) => (
 		<button className="primary" type="button" onClick={onStart} autoFocus>
 			{hasSaved ? "Continue" : "Start"}
 		</button>
+		{hasSaved && onStartOver && <StartOver onConfirm={onStartOver} />}
 	</section>
 );
