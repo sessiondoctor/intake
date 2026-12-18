@@ -5,6 +5,7 @@ import { Interview } from "./components/Interview";
 import { Landing } from "./components/Landing";
 import { Results } from "./components/Results";
 import { Scan } from "./components/Scan";
+import { ThemeSwitch } from "./components/ThemeSwitch";
 import { api } from "./logic/api";
 import { createEvent, isOwnSession, shouldSend } from "./logic/events";
 import type { EventType } from "./logic/events";
@@ -146,6 +147,7 @@ export const App = () => {
 
 	return (
 		<main className="page">
+			<ThemeSwitch />
 			{own && <p className="own">Own session: no events are sent.</p>}
 			{pack.scan && resetApplies(stage, hasData, false) && (
 				<p className="row">
