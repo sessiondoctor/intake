@@ -82,7 +82,7 @@ describe("long words wrap (stylesheet)", () => {
 describe("landing", () => {
 	test("it lists every kind of business, links the others and marks the current one", () => {
 		const html = renderToString(<Landing pack={PACKS.shop} onStart={() => undefined} hasSaved={false} />);
-		for (const p of Object.values(PACKS)) expect(html).toContain(p.title);
+		for (const p of Object.values(PACKS)) expect(html).toContain(p.title.replace(/'/g, "&#x27;"));
 		expect(html).toContain('href="?pack=software"');
 		expect(html).not.toContain('href="?pack=shop"');
 	});
