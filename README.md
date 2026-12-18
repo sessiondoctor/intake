@@ -46,3 +46,7 @@ Set by name; values are never committed. See `.env.example` and `deploy/intake.e
 ## License
 
 PolyForm Shield 1.0.0. Use it freely, including in a business. Do not use it to build a product that competes with SessionDoctor. See [LICENSE](LICENSE).
+
+## Shared tablet (kiosk) mode
+
+Open the interview with `?kiosk=1` (for example `/interview/?pack=site&kiosk=1`) on a shared device. Kiosk mode wipes the saved answers after 2 minutes without any tap, key press or scroll, and shows a Next customer button. Without `?kiosk=1` nothing is wiped: answers stay in this browser until the person uses Start over.
