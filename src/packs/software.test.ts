@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EARLY_ACCESS } from "../copy";
 import { toMarkdown } from "../logic/export";
-import { countStatuses, setStatus } from "../logic/rules";
+import { NOT_ENFORCED, countStatuses, setStatus } from "../logic/rules";
 import { software } from "./software";
 
 const { compileRules, buildProfile, questions } = software;
@@ -22,6 +22,7 @@ const REQUIRED_IDS = [
 	"never_customer_message",
 	"never_post_public",
 	"never_shared_state",
+	"never_brand",
 	"never_review_reply",
 	"never_text",
 	"agent_blocked",
@@ -38,9 +39,9 @@ describe("software questions", () => {
 		for (const id of REQUIRED_IDS) expect(ids).toContain(id);
 	});
 
-	test("four scenarios and seven never questions", () => {
+	test("four scenarios and eight never questions", () => {
 		expect(questions.filter((q) => q.kind === "scenario").length).toBe(4);
-		expect(questions.filter((q) => q.section === "never").length).toBe(7);
+		expect(questions.filter((q) => q.section === "never").length).toBe(8);
 	});
 
 	test("project kind and answers to options", () => {
@@ -70,6 +71,7 @@ describe("software rules", () => {
 			["never_customer_message", "ok", "customer_message"],
 			["never_post_public", "ok", "public_post"],
 			["never_shared_state", "no", "shared_state"],
+			["never_brand", "no", "brand_change"],
 		];
 		for (const [q, off, id] of pairs) {
 			expect(find(compileRules({}), id)).toBeDefined();
@@ -143,9 +145,9 @@ describe("software profile and export", () => {
 	});
 
 	test("never list follows the answers and always names production and silent waiting", () => {
-		const p = buildProfile({ never_destructive: "no", never_secrets_ci: "no", never_customer_message: "ok", never_post_public: "ok", never_shared_state: "no", never_review_reply: "never", never_text: "no jokes" });
+		const p = buildProfile({ never_destructive: "no", never_secrets_ci: "no", never_customer_message: "ok", never_post_public: "ok", never_shared_state: "no", never_brand: "no", never_review_reply: "never", never_text: "no jokes" });
 		expect(p.neverList).toEqual(["Never deploy to production without approval.", "Never reply to bad reviews.", "Never wait silently; say why work stopped and what is needed.", "no jokes"]);
-		expect(buildProfile({}).neverList.length).toBe(7);
+		expect(buildProfile({}).neverList.length).toBe(8);
 	});
 
 	test("export starts with the early access statement and lists discarded rules separately", () => {
@@ -156,5 +158,20 @@ describe("software profile and export", () => {
 		expect(md).toContain(String.raw`# A \*B\* \[App\]`);
 		expect(md.split("## Discarded rules")[1]).toContain("says it is free");
 		for (const w of ["guarantee", "testimonial", "trusted by"]) expect(md.toLowerCase()).not.toContain(w);
+	});
+});
+
+describe("software brand and javascript rules", () => {
+	test("the brand rule is on by default and names the product brand", () => {
+		expect(find(compileRules({}), "brand_change")!.text).toBe("Changes to the product logo, colours, fonts, or brand wording (name, tagline, slogans) need your approval first.");
+		expect(buildProfile({}).neverList).toContain("Never change the product logo, colours, fonts, or brand wording without approval.");
+	});
+
+	test("separate_javascript is always offered, carries the wording, and says it is not enforced", () => {
+		for (const a of [{}, { never_brand: "no" }]) {
+			const r = find(compileRules(a), "separate_javascript")!;
+			expect(r.text).toBe("Keep JavaScript in separate files. Never put script inside a page or an inline handler.");
+			expect(r.note).toBe(NOT_ENFORCED);
+		}
 	});
 });

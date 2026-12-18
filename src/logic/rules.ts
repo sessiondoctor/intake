@@ -65,6 +65,11 @@ const render = (id: string, params: Record<string, number>): string => TEMPLATES
 
 export const fixed = (id: string, body: string): Rule => ({ id, text: body, status: "proposed", params: {} });
 
+// A rule the agent reads and reports against; SessionDoctor cannot check it, and the note on the rule says so.
+export const NOT_ENFORCED = "SessionDoctor does not enforce this rule. The agent reads it and reports against it.";
+
+export const humanRule = (id: string, body: string): Rule => ({ ...fixed(id, body), note: NOT_ENFORCED });
+
 export const withParams = (id: string, params: Record<string, number>): Rule => ({ id, text: render(id, params), status: "proposed", params });
 
 export const withPct = (id: string, pct: number): Rule => withParams(id, { pct });

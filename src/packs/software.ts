@@ -1,5 +1,5 @@
 import { profileBuilder, text } from "../logic/profile";
-import { fixed, ownRule, reviewRule, scenarioRules } from "../logic/rules";
+import { fixed, humanRule, ownRule, reviewRule, scenarioRules } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
 import type { Pack } from "./types";
@@ -177,6 +177,14 @@ const QUESTIONS: readonly Question[] = [
 		options: YES_RECOMMENDED,
 	},
 	{
+		id: "never_brand",
+		kind: "choice",
+		section: "never",
+		prompt: "Should an agent ask you before it changes the product brand: the logo, colours, fonts, or brand wording (name, tagline, slogans)?",
+		hint: "We recommend that you approve first.",
+		options: YES_RECOMMENDED,
+	},
+	{
 		id: "never_review_reply",
 		kind: "choice",
 		section: "never",
@@ -231,11 +239,13 @@ const compileRules = (a: Answers): Rule[] => [
 	...(a.never_customer_message === "ok" ? [] : [fixed("customer_message", "Messages to customers or users are never sent by an agent without your approval.")]),
 	...(a.never_post_public === "ok" ? [] : [fixed("public_post", "Public posts and announcements are never made by an agent without your approval.")]),
 	...(a.never_shared_state === "no" ? [] : [fixed("shared_state", "An agent asks before it touches another agent's work or shared state such as a common branch, queue, or database.")]),
+	...(a.never_brand === "no" ? [] : [fixed("brand_change", "Changes to the product logo, colours, fonts, or brand wording (name, tagline, slogans) need your approval first.")]),
 	...reviewRule(a.never_review_reply),
 	fixed("done", `Work counts as done only when ${text(a, "done_definition") || DEFAULT_DONE}.`),
 	fixed("report_back", `When an agent finishes work it reports what it did and what comes next, ${text(a, "report_style") || DEFAULT_REPORT}.`),
 	fixed("no_silent_wait", "An agent never waits silently. When it stops, it says why and what it needs."),
 	fixed("answer_next", "Anything an agent said was coming next is answered: it is done, or it is still open with a reason."),
+	humanRule("separate_javascript", "Keep JavaScript in separate files. Never put script inside a page or an inline handler."),
 	fixed("escalation", `An agent that is blocked says so and asks ${ANSWERS_TO[text(a, "answers_to")] ?? ANSWERS_TO.me} instead of guessing.`),
 	...scenarioRules(a, SCENARIO_RULES),
 	...ownRule(a),
@@ -267,6 +277,7 @@ export const software: Pack = {
 			a.never_customer_message !== "ok" ? "Never message customers or users without approval." : "",
 			a.never_post_public !== "ok" ? "Never post publicly without approval." : "",
 			a.never_shared_state !== "no" ? "Never touch another agent's work or shared state without asking." : "",
+			a.never_brand !== "no" ? "Never change the product logo, colours, fonts, or brand wording without approval." : "",
 			a.never_review_reply === "never" ? "Never reply to bad reviews." : "",
 			"Never wait silently; say why work stopped and what is needed.",
 			text(a, "never_text"),

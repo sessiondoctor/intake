@@ -22,6 +22,7 @@ const REQUIRED_IDS = [
 	"never_scope_change",
 	"never_client_data",
 	"never_portfolio",
+	"never_brand",
 	"never_review_reply",
 	"never_text",
 	"deliverable_ready",
@@ -38,9 +39,9 @@ describe("agency questions", () => {
 		for (const id of REQUIRED_IDS) expect(ids).toContain(id);
 	});
 
-	test("four scenarios and seven never questions", () => {
+	test("four scenarios and eight never questions", () => {
 		expect(questions.filter((q) => q.kind === "scenario").length).toBe(4);
-		expect(questions.filter((q) => q.section === "never").length).toBe(7);
+		expect(questions.filter((q) => q.section === "never").length).toBe(8);
 	});
 
 	test("sign-off options match the brief", () => {
@@ -75,6 +76,7 @@ describe("agency rules", () => {
 			["never_scope_change", "no", "scope_change"],
 			["never_client_data", "ok", "client_data"],
 			["never_portfolio", "ok", "portfolio"],
+			["never_brand", "no", "brand_change"],
 		];
 		for (const [q, off, id] of pairs) {
 			expect(find(compileRules({}), id)).toBeDefined();
@@ -128,7 +130,7 @@ describe("agency profile and export", () => {
 	});
 
 	test("never list follows the answers and always names sign-off", () => {
-		const p = buildProfile({ never_publish: "both", never_client_message: "no", never_scope_change: "no", never_client_data: "ok", never_portfolio: "ok", never_review_reply: "never", never_text: "no jokes" });
+		const p = buildProfile({ never_publish: "both", never_client_message: "no", never_scope_change: "no", never_client_data: "ok", never_portfolio: "ok", never_brand: "no", never_review_reply: "never", never_text: "no jokes" });
 		expect(p.neverList).toEqual(["Never publish client work without sign-off from you and the client in writing.", "Never reply to bad reviews.", "no jokes"]);
 	});
 
@@ -140,5 +142,16 @@ describe("agency profile and export", () => {
 		expect(md).toContain(String.raw`# A \*B\* \[Studio\]`);
 		expect(md.split("## Discarded rules")[1]).toContain("Invoices need your approval");
 		for (const w of ["guarantee", "testimonial", "trusted by"]) expect(md.toLowerCase()).not.toContain(w);
+	});
+});
+
+describe("agency brand rule", () => {
+	test("the brand rule is on by default and says client brand", () => {
+		expect(find(compileRules({}), "brand_change")!.text).toBe("Changes to a client's logo, colours, fonts, or brand wording (name, tagline, slogans) need your approval before they are made.");
+		expect(buildProfile({}).neverList).toContain("Never change a client's logo, colours, fonts, or brand wording without approval.");
+	});
+
+	test("the agency pack has no javascript rule", () => {
+		expect(find(compileRules({}), "separate_javascript")).toBeUndefined();
 	});
 });

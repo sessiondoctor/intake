@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EARLY_ACCESS } from "../copy";
 import { toMarkdown } from "../logic/export";
-import { TEMPLATES, setParam } from "../logic/rules";
+import { NOT_ENFORCED, TEMPLATES, setParam } from "../logic/rules";
 import type { Answers } from "../logic/types";
 import { PACKS } from "./index";
 import { site } from "./site";
@@ -99,5 +99,19 @@ describe("site profile and export", () => {
 		const md = toMarkdown(buildProfile(a), compileRules(a));
 		expect(md.startsWith(EARLY_ACCESS)).toBe(true);
 		for (const w of ["guarantee", "testimonial", "trusted by"]) expect(md.toLowerCase()).not.toContain(w);
+	});
+});
+
+describe("site brand and javascript rules", () => {
+	test("the brand question recommends yes and the rule is always included", () => {
+		expect(questions.find((q) => q.id === "never_brand")!.options![0].value).toBe("yes");
+		for (const a of [{}, { never_brand: "no" }] as Answers[]) expect(find(compileRules(a), "brand_change")!.text).toBe("Changes to the logo, colours, fonts, or brand wording (name, tagline, slogans) always need your approval.");
+		expect(buildProfile({}).neverList).toContain("Never change the logo, colours, fonts, or brand wording without approval.");
+	});
+
+	test("separate_javascript is always offered, carries the wording, and says it is not enforced", () => {
+		const r = find(compileRules({}), "separate_javascript")!;
+		expect(r.text).toBe("Keep JavaScript in separate files. Never put script inside a page or an inline handler.");
+		expect(r.note).toBe(NOT_ENFORCED);
 	});
 });

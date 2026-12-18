@@ -1,5 +1,5 @@
 import { profileBuilder, text } from "../logic/profile";
-import { fixed, ownRule, parsePercent, withPct } from "../logic/rules";
+import { fixed, humanRule, ownRule, parsePercent, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
 import type { Pack } from "./types";
@@ -90,6 +90,14 @@ const QUESTIONS: readonly Question[] = [
 		options: YES_RECOMMENDED,
 	},
 	{
+		id: "never_brand",
+		kind: "choice",
+		section: "never",
+		prompt: "Should the logo, colours, fonts, or brand wording (name, tagline, slogans) ever change without your approval?",
+		hint: "We recommend that you approve first.",
+		options: YES_RECOMMENDED,
+	},
+	{
 		id: "approver",
 		kind: "choice",
 		section: "never",
@@ -134,6 +142,8 @@ const compileRules = (a: Answers): Rule[] => [
 	...unlessAuto(a, "new_page", fixed("new_pages", "New pages need your approval before they are published.")),
 	fixed("navigation", "Changes to the menu and navigation need your approval before they go live."),
 	...unlessAuto(a, "banner", fixed("banner", "Promotion banners need your approval before they go on your site.")),
+	fixed("brand_change", "Changes to the logo, colours, fonts, or brand wording (name, tagline, slogans) always need your approval."),
+	humanRule("separate_javascript", "Keep JavaScript in separate files. Never put script inside a page or an inline handler."),
 	...ownRule(a),
 ];
 
@@ -152,6 +162,7 @@ const profile = profileBuilder({
 	neverList: (a) => [
 		"Never change legal or footer text without approved text.",
 		"Never change contact details or forms without approval.",
+		"Never change the logo, colours, fonts, or brand wording without approval.",
 		text(a, "never_text"),
 	],
 });
