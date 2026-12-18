@@ -13,7 +13,7 @@ describe("pack registry", () => {
 	});
 
 	test("all packs are registered and the default exists", () => {
-		expect(Object.keys(PACKS).sort()).toEqual(["contractor", "restaurant", "site"]);
+		expect(Object.keys(PACKS).sort()).toEqual(["agency", "appointments", "bookkeeping", "contractor", "property", "restaurant", "shop", "site", "software"]);
 		expect(isPackId(DEFAULT_PACK_ID)).toBe(true);
 	});
 

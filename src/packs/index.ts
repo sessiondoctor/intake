@@ -1,9 +1,15 @@
+import { agency } from "./agency";
+import { appointments } from "./appointments";
+import { bookkeeping } from "./bookkeeping";
 import { contractor } from "./contractor";
+import { property } from "./property";
 import { restaurant } from "./restaurant";
+import { shop } from "./shop";
 import { site } from "./site";
+import { software } from "./software";
 import type { Pack } from "./types";
 
-export const PACKS: Readonly<Record<string, Pack>> = { restaurant, contractor, site };
+export const PACKS: Readonly<Record<string, Pack>> = { restaurant, contractor, site, software, agency, shop, bookkeeping, property, appointments };
 
 export const DEFAULT_PACK_ID = "restaurant";
 

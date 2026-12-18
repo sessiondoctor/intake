@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToString } from "react-dom/server";
 import { Findings } from "./Findings";
+import { Landing } from "./Landing";
+import { PACKS } from "../packs";
 import { Scan, normalizeUrl } from "./Scan";
 import { buildFindings } from "../scan/findings";
 import { parsePage } from "../scan/parse";
@@ -74,5 +76,14 @@ describe("long words wrap (stylesheet)", () => {
 		expect(rule).toBeDefined();
 		const selectors = rule!.split("{")[0].split(",").map((s) => s.trim());
 		for (const needed of [".profile", ".rule-text", ".rule", ".card", ".small", "p", "li", "h1", "h2", "h3", "label"]) expect([needed, selectors.includes(needed)]).toEqual([needed, true]);
+	});
+});
+
+describe("landing", () => {
+	test("it lists every kind of business, links the others and marks the current one", () => {
+		const html = renderToString(<Landing pack={PACKS.shop} onStart={() => undefined} hasSaved={false} />);
+		for (const p of Object.values(PACKS)) expect(html).toContain(p.title);
+		expect(html).toContain('href="?pack=software"');
+		expect(html).not.toContain('href="?pack=shop"');
 	});
 });

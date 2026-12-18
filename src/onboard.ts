@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanOwnerName, submissionId } from "./logic/validate";
 
-export const PACKS = ["restaurant", "contractor", "site"] as const;
+export const PACKS = ["restaurant", "contractor", "site", "software", "agency", "shop", "bookkeeping", "property", "appointments"] as const;
 export const ONBOARD_TIMEOUT_MS = 15000;
 const MAX_BUSINESS_NAME = 200;
 
