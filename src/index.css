@@ -1,12 +1,16 @@
+/* Colour tokens come from brand-tokens.css (generated). --danger is the one token only this app needs. */
 :root {
-	--ink: #1f2933;
-	--muted: #52606d;
-	--bg: #f7f4ef;
-	--card: #ffffff;
-	--line: #cbd2d9;
-	--accent: #b4451f;
-	--accent-ink: #ffffff;
-	--ok: #1f7a4d;
+	--danger: #B42318;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		--danger: #FFA198;
+	}
+}
+
+:root[data-theme="dark"] {
+	--danger: #FFA198;
 }
 
 * {
@@ -57,7 +61,7 @@ legend {
 
 .error {
 	display: block;
-	color: #b42318;
+	color: var(--danger);
 	font-weight: 600;
 	margin-top: 4px;
 }
@@ -88,7 +92,7 @@ p {
 }
 
 .notice {
-	background: #fff4e5;
+	background: color-mix(in srgb, var(--accent) 12%, var(--card));
 	border-left: 4px solid var(--accent);
 	padding: 12px;
 	font-weight: 600;
@@ -113,7 +117,7 @@ button,
 	font: inherit;
 	font-weight: 600;
 	color: var(--ink);
-	background: #fff;
+	background: var(--card);
 	border: 2px solid var(--ink);
 	border-radius: 8px;
 	cursor: pointer;
@@ -134,7 +138,7 @@ button:disabled {
 
 button[aria-pressed="true"] {
 	background: var(--ink);
-	color: #fff;
+	color: var(--bg);
 }
 
 :focus-visible {
@@ -165,6 +169,8 @@ legend {
 input[type="text"],
 input[type="email"],
 textarea {
+	color: var(--ink);
+	background: var(--card);
 	display: block;
 	width: 100%;
 	min-height: 48px;
@@ -264,4 +270,20 @@ label {
 
 .profile h2 {
 	margin-top: 0;
+}
+
+.theme-switch {
+	display: flex;
+	justify-content: flex-end;
+	gap: 4px;
+	margin-bottom: 8px;
+}
+
+.theme-switch button {
+	min-height: 32px;
+	padding: 2px 10px;
+	font-size: 0.875rem;
+	font-weight: 400;
+	border-width: 1px;
+	border-radius: 999px;
 }
