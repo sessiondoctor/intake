@@ -97,3 +97,89 @@ describe("landing", () => {
 		expect(saved).not.toContain("Yes, clear them");
 	});
 });
+
+describe("skip and conditional questions in the interview", () => {
+	const show = async (answers: Record<string, string | string[]>, skipped: string[], id: string) => {
+		const { Interview } = await import("./Interview");
+		const { restaurant } = await import("../packs/restaurant");
+		const step = restaurant.questions.findIndex((q) => q.id === id);
+		return renderToString(<Interview questions={restaurant.questions} answers={answers} skipped={skipped} step={step} onChange={() => undefined} onDone={() => undefined} onExit={() => undefined} />);
+	};
+
+	test("every question except business_name has the skip button, as a real button", async () => {
+		const { restaurant } = await import("../packs/restaurant");
+		for (const q of restaurant.questions) {
+			const html = await show({ weekly_tasks: ["prices"] }, [], q.id);
+			if (q.id === "business_name") expect(html).not.toContain("Skip, this does not apply");
+			else expect([q.id, html.includes('<button type="button" class="skip">Skip, this does not apply</button>')]).toEqual([q.id, true]);
+		}
+	});
+
+	test("a skipped question shows the note and the undo, and no field or skip button", async () => {
+		const html = await show({}, ["discount_pct"], "discount_pct");
+		expect(html).toContain("Skipped. Nothing is applied for this question.");
+		expect(html).toContain("Answer it instead");
+		expect(html).toContain('role="status"');
+		expect(html).not.toContain("Skip, this does not apply");
+		expect(html).not.toContain('inputMode="decimal"');
+	});
+
+	test("business_name stays required, even if stored as skipped", async () => {
+		const html = await show({}, ["business_name"], "business_name");
+		expect(html).toContain("disabled");
+		expect(html).not.toContain("Answer it instead");
+	});
+
+	test("the counter counts visible questions only", async () => {
+		const { restaurant } = await import("../packs/restaurant");
+		const total = restaurant.questions.length;
+		const without = await show({ weekly_tasks: ["menu"] }, [], "weekly_tasks");
+		const withPrices = await show({ weekly_tasks: ["prices"] }, [], "weekly_tasks");
+		expect(without).toContain(`of <!-- -->${total - 1}`);
+		expect(withPrices).toContain(`of <!-- -->${total}`);
+	});
+
+	test("the percent question is hidden: the step before it leads past it", async () => {
+		const { restaurant } = await import("../packs/restaurant");
+		const { nextStep } = await import("../logic/visibility");
+		const weekly = restaurant.questions.findIndex((q) => q.id === "weekly_tasks");
+		const target = (tasks: string[]) => restaurant.questions[nextStep(restaurant.questions, { weekly_tasks: tasks }, [], weekly)!].id;
+		expect(target(["menu"])).toBe("discount_pct");
+		expect(target(["prices"])).toBe("price_pct");
+	});
+});
+
+describe("skipped questions on the review screen", () => {
+	test("Results lists skips plainly and lists nothing when none were skipped", async () => {
+		const { Results } = await import("./Results");
+		const { restaurant } = await import("../packs/restaurant");
+		const { skippedFor } = await import("../packs/compile");
+		const render = (skipped: string[]) => renderToString(<Results profile={restaurant.buildProfile({})} rules={[]} skipped={skippedFor(restaurant, {}, skipped)} onRules={() => undefined} track={() => undefined} onBack={() => undefined} onNext={() => undefined} />);
+		const html = render(["discount_pct", "team_size"]);
+		expect(html).toContain("Skipped questions");
+		expect(html).toContain("Skipped: this rule is not applied");
+		expect(html).toContain("Skipped: this answer is not used");
+		expect(html).toContain(restaurant.questions.find((q) => q.id === "discount_pct")!.prompt);
+		expect(render([])).not.toContain("Skipped questions");
+	});
+
+	test("a question hidden by a condition is not listed as skipped", async () => {
+		const { Results } = await import("./Results");
+		const { restaurant } = await import("../packs/restaurant");
+		const { skippedFor } = await import("../packs/compile");
+		const items = skippedFor(restaurant, { weekly_tasks: ["menu"] }, ["price_pct"]);
+		const html = renderToString(<Results profile={restaurant.buildProfile({})} rules={[]} skipped={items} onRules={() => undefined} track={() => undefined} onBack={() => undefined} onNext={() => undefined} />);
+		expect(html).not.toContain("Skipped questions");
+	});
+});
+
+describe("skip styling", () => {
+	test("the new rules use the colour tokens only: no colour literals, no inline style added by the skip UI", () => {
+		const css = readFileSync(join(import.meta.dir, "..", "index.css"), "utf8");
+		const block = (sel: string) => css.split("}").find((b) => b.trim().startsWith(sel))!;
+		for (const sel of [".skipped {", "button.skip {", ".skipped p {"]) expect([sel, block(sel)]).not.toEqual([sel, undefined]);
+		for (const sel of [".skipped {", "button.skip {"]) expect(block(sel)).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(|hsl\(/);
+		const interview = readFileSync(join(import.meta.dir, "Interview.tsx"), "utf8");
+		expect(interview.match(/style=/g)?.length).toBe(1);
+	});
+});

@@ -222,6 +222,28 @@ label {
 	background: var(--accent);
 }
 
+.skipped {
+	border: 2px dashed var(--line);
+	border-radius: 8px;
+	padding: 12px;
+	color: var(--muted);
+}
+
+.skipped p {
+	margin: 0 0 8px;
+}
+
+.skipped-list .small {
+	display: block;
+}
+
+button.skip {
+	min-height: 48px;
+	border-color: var(--muted);
+	color: var(--muted);
+	font-weight: 400;
+}
+
 .rules {
 	list-style: none;
 	padding: 0;

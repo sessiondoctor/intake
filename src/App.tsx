@@ -10,10 +10,13 @@ import { api } from "./logic/api";
 import { createEvent, isOwnSession, shouldSend } from "./logic/events";
 import type { EventType } from "./logic/events";
 import type { Rule } from "./logic/rules";
+import { parseSaved, serializeSaved } from "./logic/saved";
 import type { Answers } from "./logic/types";
+import { activeAnswers } from "./logic/visibility";
 import { PRODUCT_NAME } from "./copy";
 import { IDLE_LIMIT_MS, keysToClear, kioskMode, resetAll, resetApplies, shouldReset } from "./kiosk";
 import { selectPack, storeKey } from "./packs";
+import { compileFor, profileFor, skippedFor } from "./packs/compile";
 import { checklistFor, platformOf } from "./scan/checklist";
 import { buildFindings } from "./scan/findings";
 import type { SiteFinding } from "./scan/findings";
@@ -34,32 +37,22 @@ const loadScan = (key: string): ScanState | null => {
 	return null;
 };
 
-const loadSaved = (key: string, count: number): { answers: Answers; step: number } => {
-	try {
-		const raw = readStore(key);
-		const v = raw ? JSON.parse(raw) : null;
-		if (v && typeof v.answers === "object" && typeof v.step === "number") return { answers: v.answers, step: Math.min(Math.max(0, v.step), count - 1) };
-	} catch {
-		// ignore a damaged saved state
-	}
-	return { answers: {}, step: 0 };
-};
-
 export const App = () => {
 	const pack = useMemo(() => selectPack(window.location.search, import.meta.env.VITE_PACK), []);
 	useEffect(() => {
 		document.title = `${pack.title} - ${PRODUCT_NAME}`;
 	}, [pack]);
 	const key = storeKey(pack);
-	const saved = useMemo(() => loadSaved(key, pack.questions.length), [key, pack]);
+	const saved = useMemo(() => parseSaved(readStore(key), pack.questions), [key, pack]);
 	const [stage, setStage] = useState<Stage>("landing");
 	const [answers, setAnswers] = useState<Answers>(saved.answers);
 	const [step, setStep] = useState(saved.step);
+	const [skipped, setSkipped] = useState<string[]>(saved.skipped);
 	const [rules, setRules] = useState<Rule[]>([]);
 	const scanKey = `${key}-scan`;
 	const [scanState, setScanState] = useState<ScanState | null>(() => (pack.scan ? loadScan(scanKey) : null));
 	const lastActivity = useRef(Date.now());
-	const hasData = Object.keys(answers).length > 0 || scanState !== null;
+	const hasData = Object.keys(answers).length > 0 || skipped.length > 0 || scanState !== null;
 	const session = useRef(newSession()).current;
 	const kiosk = useMemo(() => kioskMode(window.location.search), []);
 	const own = useMemo(() => isOwnSession(window.location.search, readStore("own")), []);
@@ -72,12 +65,13 @@ export const App = () => {
 		[own, pack, session],
 	);
 
-	const persist = (a: Answers, s: number) => writeStore(key, JSON.stringify({ answers: a, step: s }));
+	const persist = (a: Answers, s: number, sk: string[]) => writeStore(key, serializeSaved({ answers: a, step: s, skipped: sk }));
 
-	const onAnswers = (a: Answers, s: number) => {
+	const onAnswers = (a: Answers, s: number, sk: string[] = skipped) => {
 		setAnswers(a);
 		setStep(s);
-		persist(a, s);
+		setSkipped(sk);
+		persist(a, s, sk);
 	};
 
 	const start = () => {
@@ -136,6 +130,7 @@ export const App = () => {
 		resetAll(window.localStorage, [key, scanKey]);
 		setAnswers({});
 		setStep(0);
+		setSkipped([]);
 		setScanState(null);
 		setRules([]);
 	};
@@ -145,14 +140,15 @@ export const App = () => {
 	};
 
 	const finish = () => {
-		setRules(pack.compileRules(answers));
+		setRules(compileFor(pack, answers, skipped));
 		track("completed");
 		setStage("results");
 	};
 
-	const profile = useMemo(() => pack.buildProfile(answers), [pack, answers]);
+	const profile = useMemo(() => profileFor(pack, answers, skipped), [pack, answers, skipped]);
+	const skippedItems = useMemo(() => skippedFor(pack, answers, skipped), [pack, answers, skipped]);
 
-	const checklist = useMemo(() => (pack.scan ? checklistFor(scanState?.stack ?? [], answers) : []), [pack, scanState, answers]);
+	const checklist = useMemo(() => (pack.scan ? checklistFor(scanState?.stack ?? [], activeAnswers(pack.questions, answers, skipped)) : []), [pack, scanState, answers, skipped]);
 	const extras = useMemo(() => (pack.scan ? { findings: scanState?.findings ?? [], checklist } : undefined), [pack, scanState, checklist]);
 
 	return (
@@ -166,11 +162,11 @@ export const App = () => {
 					</button>
 				</p>
 			)}
-			{stage === "landing" && <Landing pack={pack} onStart={start} hasSaved={Object.keys(answers).length > 0} onStartOver={startOver} />}
+			{stage === "landing" && <Landing pack={pack} onStart={start} hasSaved={Object.keys(answers).length > 0 || skipped.length > 0} onStartOver={startOver} />}
 			{stage === "scan" && <Scan onResult={onScanned} onSkip={() => setStage("interview")} onBack={toLanding} />}
 			{stage === "findings" && scanState && <Findings findings={scanState.findings} onChange={onFindings} onBack={() => setStage("scan")} onNext={() => setStage("interview")} />}
-			{stage === "interview" && <Interview questions={pack.questions} answers={answers} step={step} onChange={onAnswers} onDone={finish} onExit={toLanding} />}
-			{stage === "results" && <Results profile={profile} rules={rules} onRules={setRules} track={track} onBack={() => setStage("interview")} onNext={() => setStage("exit")} checklist={checklist} />}
+			{stage === "interview" && <Interview questions={pack.questions} answers={answers} skipped={skipped} step={step} onChange={onAnswers} onDone={finish} onExit={toLanding} />}
+			{stage === "results" && <Results profile={profile} rules={rules} skipped={skippedItems} onRules={setRules} track={track} onBack={() => setStage("interview")} onNext={() => setStage("exit")} checklist={checklist} />}
 			{stage === "exit" && <Exit pack={pack} profile={profile} rules={rules} session={session} track={track} onBack={() => setStage("results")} extras={extras} onNextCustomer={kiosk ? askReset : undefined} />}
 		</main>
 	);
