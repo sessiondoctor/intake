@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 export type Answer = { body: string; type?: string; status?: number; delayMs?: number; headers?: Record<string, string> };
 
-export type LocalSite = { port: number; host: string; hits: string[]; agents: string[]; stop: () => void };
+export type LocalSite = { port: number; host: string; hits: string[]; agents: string[]; hosts: string[]; stop: () => void };
 
 const fixture = (name: string): string => readFileSync(join(import.meta.dir, "..", "src", "audit", "fixtures", name), "utf8");
 
@@ -18,9 +18,11 @@ export const goodSite = (): Record<string, Answer> => ({
 	"/.well-known/mcp/server-card.json": { body: '{"name":"Harbor Dental tools","url":"https://harbordental.example/mcp"}', type: "application/json" },
 });
 
-export const localSite = (answers: Record<string, Answer>): LocalSite => {
+// byHost answers a request by the name in its Host header (no port) when that name has a table; other names get answers.
+export const localSite = (answers: Record<string, Answer>, byHost: Record<string, Record<string, Answer>> = {}): LocalSite => {
 	const hits: string[] = [];
 	const agents: string[] = [];
+	const hosts: string[] = [];
 	const server = Bun.serve({
 		port: 0,
 		hostname: "127.0.0.1",
@@ -28,11 +30,13 @@ export const localSite = (answers: Record<string, Answer>): LocalSite => {
 			const path = new URL(req.url).pathname;
 			hits.push(path);
 			agents.push(req.headers.get("user-agent") ?? "");
-			const a = answers[path];
+			const name = (req.headers.get("host") ?? "").split(":")[0];
+			hosts.push(name);
+			const a = (byHost[name] ?? answers)[path];
 			if (a === undefined) return new Response("Not found", { status: 404, headers: { "content-type": "text/html" } });
 			if (a.delayMs) await Bun.sleep(a.delayMs);
 			return new Response(a.body, { status: a.status ?? 200, headers: { "content-type": a.type ?? "text/plain", ...a.headers } });
 		},
 	});
-	return { port: server.port as number, host: `127.0.0.1:${server.port}`, hits, agents, stop: () => void server.stop(true) };
+	return { port: server.port as number, host: `127.0.0.1:${server.port}`, hits, agents, hosts, stop: () => void server.stop(true) };
 };

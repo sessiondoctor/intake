@@ -3,12 +3,12 @@ import type { RunResult } from "./fetch";
 import { RULES, checkLimits } from "./limits";
 import type { Rule } from "./limits";
 import type { Site } from "./site";
-import { REPORTS_FILE, REQUESTS_FILE, purgeFile, readRows, retain } from "./store";
-import type { ReportRow, RequestRow } from "./store";
+import { LIMIT_HITS_FILE, REPORTS_FILE, REQUESTS_FILE, purgeFile, readRows, retain } from "./store";
+import type { LimitHitRow, ReportRow, RequestRow } from "./store";
 
 export type Outcome =
 	| { kind: "report"; report: AuditReport; cached: boolean; ageSeconds: number; nextAllowedAt?: string }
-	| { kind: "limited"; message: string; nextAllowedAt: string }
+	| { kind: "limited"; message: string; nextAllowedAt: string; limit: string }
 	| { kind: "busy" }
 	| { kind: "error"; error: string };
 
@@ -69,7 +69,7 @@ export const createAuditService = (o: ServiceOptions) => {
 			const verdict = checkLimits(mine(site.site).map((r) => r.at), now, rules);
 			if (!verdict.allowed) {
 				const nextAllowedAt = new Date(verdict.nextAllowedAt).toISOString();
-				return { kind: "limited", message: limitMessage(site.site, nextAllowedAt), nextAllowedAt };
+				return { kind: "limited", message: limitMessage(site.site, nextAllowedAt), nextAllowedAt, limit: verdict.limit };
 			}
 			// Registered before anything is awaited, so a second request for the same site joins this run.
 			const flight = guard(() => fresh(site, now)).then((r): Fresh => (r === "busy" ? { kind: "busy" } : r));
@@ -88,10 +88,15 @@ export const createAuditService = (o: ServiceOptions) => {
 			const row: RequestRow = { email, consent: true, site, at: o.now() };
 			o.append(REQUESTS_FILE, row);
 		},
-		purge: (): { reports: number; requests: number } => {
+		// Only for a request that was refused by a site limit.
+		recordLimitHit: (email: string, site: string, limit: string): void => {
+			const row: LimitHitRow = { email, consent: true, site, at: o.now(), outcome: "limit-hit", limit };
+			o.append(LIMIT_HITS_FILE, row);
+		},
+		purge: (): { reports: number; requests: number; limitHits: number } => {
 			const now = o.now();
 			rows = retain(rows, now);
-			return { reports: purgeFile(o.dataDir, REPORTS_FILE, now), requests: purgeFile(o.dataDir, REQUESTS_FILE, now) };
+			return { reports: purgeFile(o.dataDir, REPORTS_FILE, now), requests: purgeFile(o.dataDir, REQUESTS_FILE, now), limitHits: purgeFile(o.dataDir, LIMIT_HITS_FILE, now) };
 		},
 	};
 };

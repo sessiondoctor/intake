@@ -8,14 +8,14 @@ describe("checkLimits", () => {
 		expect(checkLimits([], T0)).toEqual({ allowed: true });
 	});
 	test("one run blocks for 3 hours, then allows at that exact moment", () => {
-		expect(checkLimits([T0], T0 + 1)).toEqual({ allowed: false, nextAllowedAt: T0 + 3 * HOUR_MS });
-		expect(checkLimits([T0], T0 + 3 * HOUR_MS - 1)).toEqual({ allowed: false, nextAllowedAt: T0 + 3 * HOUR_MS });
+		expect(checkLimits([T0], T0 + 1)).toEqual({ allowed: false, nextAllowedAt: T0 + 3 * HOUR_MS, limit: "3h" });
+		expect(checkLimits([T0], T0 + 3 * HOUR_MS - 1)).toEqual({ allowed: false, nextAllowedAt: T0 + 3 * HOUR_MS, limit: "3h" });
 		expect(checkLimits([T0], T0 + 3 * HOUR_MS)).toEqual({ allowed: true });
 	});
 	test("seven runs in a week block until the oldest of the last seven leaves the window", () => {
 		const runs = Array.from({ length: 7 }, (_, i) => T0 + i * 4 * HOUR_MS);
 		const now = runs[6] + 3 * HOUR_MS;
-		expect(checkLimits(runs, now)).toEqual({ allowed: false, nextAllowedAt: runs[0] + 7 * DAY_MS });
+		expect(checkLimits(runs, now)).toEqual({ allowed: false, nextAllowedAt: runs[0] + 7 * DAY_MS, limit: "7d" });
 		expect(checkLimits(runs, runs[0] + 7 * DAY_MS)).toEqual({ allowed: true });
 	});
 	test("six runs in a week and none in 3 hours: allowed", () => {
@@ -25,7 +25,7 @@ describe("checkLimits", () => {
 	test("when both rules are full, the later moment wins", () => {
 		const runs = Array.from({ length: 7 }, (_, i) => T0 + i * 24 * HOUR_MS);
 		const now = runs[6] + HOUR_MS;
-		expect(checkLimits(runs, now)).toEqual({ allowed: false, nextAllowedAt: runs[0] + 7 * DAY_MS });
+		expect(checkLimits(runs, now)).toEqual({ allowed: false, nextAllowedAt: runs[0] + 7 * DAY_MS, limit: "7d" });
 	});
 	test("runs older than the longest window are ignored, and the input is not changed", () => {
 		const runs = [T0 - 30 * DAY_MS, T0 - 8 * DAY_MS];
@@ -34,7 +34,7 @@ describe("checkLimits", () => {
 		expect(runs).toEqual(copy);
 	});
 	test("rules are the owner's numbers", () => {
-		expect(RULES).toEqual([{ max: 1, windowMs: 3 * HOUR_MS }, { max: 7, windowMs: 7 * DAY_MS }]);
+		expect(RULES).toEqual([{ max: 1, windowMs: 3 * HOUR_MS, name: "3h" }, { max: 7, windowMs: 7 * DAY_MS, name: "7d" }]);
 	});
 });
 

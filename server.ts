@@ -326,6 +326,7 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number; 
 			case "error":
 				return json(422, { error: out.error });
 			case "limited":
+				auditService.recordLimitHit(b.email.trim().toLowerCase(), site.site, out.limit);
 				return Response.json({ error: out.message, nextAllowedAt: out.nextAllowedAt }, { status: 429, headers: { "retry-after": String(Math.max(1, Math.ceil((Date.parse(out.nextAllowedAt) - clock()) / 1000))) } });
 			case "report": {
 				auditService.record(b.email.trim().toLowerCase(), site.site);

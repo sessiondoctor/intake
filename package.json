@@ -14,7 +14,8 @@
 		"start": "bun run serve.ts",
 		"test": "bun test",
 		"lint": "tsc --noEmit",
-		"onboard-pending": "bun scripts/onboard-pending.ts"
+		"onboard-pending": "bun scripts/onboard-pending.ts",
+		"shaman:demand": "bun scripts/shaman-demand.ts"
 	},
 	"dependencies": {
 		"htmlparser2": "^12.0.0",

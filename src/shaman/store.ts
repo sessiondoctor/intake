@@ -7,12 +7,16 @@ export const RETENTION_MS = 30 * DAY_MS;
 
 export const REPORTS_FILE = "audit-reports.jsonl";
 export const REQUESTS_FILE = "audit-requests.jsonl";
+export const LIMIT_HITS_FILE = "audit-limit-hits.jsonl";
 
 // One line per fresh run. Public data only: the site, the start time and the report. Never an email.
 export type ReportRow = { site: string; at: number; report: AuditReport };
 
 // One line per served request. The only place an email lives, apart from the submissions file.
 export type RequestRow = { email: string; consent: true; site: string; at: number };
+
+// One line per request refused by a per-site limit (429): the demand signal for a possible larger tier. Same retention.
+export type LimitHitRow = { email: string; consent: true; site: string; at: number; outcome: "limit-hit"; limit: string };
 
 export const isFresh = (row: unknown, now: number, maxAgeMs: number = RETENTION_MS): boolean => {
 	const at = (row as { at?: unknown } | null)?.at;

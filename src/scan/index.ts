@@ -66,7 +66,7 @@ export const pickLinks = (links: { href: string }[], home: URL, max: number): st
 	return picked;
 };
 
-export type Budget = { allowLoopback: boolean; maxBytes: number; requestMs: number; total: AbortSignal; resolve: Resolver; tlsCa?: string };
+export type Budget = { allowLoopback: boolean; maxBytes: number; requestMs: number; total: AbortSignal; resolve: Resolver; tlsCa?: string; agent?: string };
 
 export type Fetched = { url: URL; status: number; contentType: string; headers: Headers; text: string; truncated: boolean };
 
@@ -99,7 +99,7 @@ const connect = (url: URL, pinned: Resolved, b: Budget, signal: AbortSignal): Pr
 				path: url.pathname + url.search,
 				method: "GET",
 				agent: false,
-				headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml,text/plain;q=0.8", "accept-encoding": "gzip, deflate, br" },
+				headers: { "user-agent": b.agent ?? USER_AGENT, accept: "text/html,application/xhtml+xml,text/plain;q=0.8", "accept-encoding": "gzip, deflate, br" },
 				lookup,
 				...(secure && b.tlsCa ? { ca: b.tlsCa } : {}),
 			},

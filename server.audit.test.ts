@@ -6,7 +6,7 @@ import { goodSite, localSite } from "./test-support/site";
 import type { LocalSite } from "./test-support/site";
 import { startServer } from "./server";
 import { DAY_MS, HOUR_MS } from "./src/shaman/limits";
-import { REPORTS_FILE, REQUESTS_FILE } from "./src/shaman/store";
+import { LIMIT_HITS_FILE, REPORTS_FILE, REQUESTS_FILE } from "./src/shaman/store";
 
 const T0 = Date.UTC(2026, 11, 20, 9, 0, 0);
 let dir: string;
@@ -164,6 +164,40 @@ describe("per-site limits through the route", () => {
 		clock = T0 + 3 * HOUR_MS;
 		expect((await (await audit(ask(s), server)).json()).cached).toBe(false);
 	});
+	test("a refused request is recorded as a limit hit with the email, consent, site, time and the limit; a served or cached one is not", async () => {
+		const s = start();
+		server = bootWith({ auditCacheMs: 60 * 1000 });
+		await audit(ask(s), server);
+		clock = T0 + 30 * 1000;
+		await audit(ask(s), server);
+		expect(read(LIMIT_HITS_FILE)).toBe("");
+		clock = T0 + 10 * 60 * 1000;
+		expect((await audit(ask(s, { email: "Late@Person.example" }), server)).status).toBe(429);
+		expect(rows(LIMIT_HITS_FILE)).toEqual([{ email: "late@person.example", consent: true, site: s.host, at: clock, outcome: "limit-hit", limit: "3h" }]);
+		expect(rows(REQUESTS_FILE).length).toBe(2);
+	});
+	test("a limit hit is recorded only when the email and consent were valid, and not for the client limiter", async () => {
+		const s = start();
+		server = bootWith({ auditCacheMs: 60 * 1000 });
+		await audit(ask(s), server);
+		clock = T0 + 10 * 60 * 1000;
+		for (const over of [{ consent: false }, { consent: "true" }, { email: "nope" }, { email: undefined }]) expect([JSON.stringify(over), (await audit(ask(s, over), server)).status]).toEqual([JSON.stringify(over), 400]);
+		expect(read(LIMIT_HITS_FILE)).toBe("");
+		const limited = bootWith();
+		for (let i = 0; i < 10; i++) await audit({}, limited);
+		expect((await audit(ask(s), limited)).status).toBe(429);
+		expect(read(LIMIT_HITS_FILE)).toBe("");
+	});
+	test("the week limit is named 7d", async () => {
+		const s = start();
+		for (let i = 0; i < 7; i++) {
+			clock = T0 + i * 3 * HOUR_MS;
+			await audit(ask(s), bootWith({ auditCacheMs: 1000 }));
+		}
+		clock = T0 + 7 * 3 * HOUR_MS;
+		expect((await audit(ask(s), bootWith({ auditCacheMs: 1000 }))).status).toBe(429);
+		expect(rows(LIMIT_HITS_FILE).map((r) => r.limit)).toEqual(["7d"]);
+	});
 	test("seven fresh runs a week, the eighth is 429 until the first is 7 days old", async () => {
 		const s = start();
 		server = bootWith({ auditCacheMs: 1000 });
@@ -182,6 +216,17 @@ describe("per-site limits through the route", () => {
 		const srv = bootWith();
 		await audit(ask(s), srv);
 		expect((await audit(ask(s), srv)).status).toBe(429);
+	});
+});
+
+describe("robots.txt for Site Shaman", () => {
+	test("a site that asks Site Shaman to stay away gets a plain 422, only robots.txt is fetched, and nothing is stored or counted", async () => {
+		const s = start({ ...goodSite(), "/robots.txt": { body: "User-agent: SessionDoctorSiteShaman\nDisallow: /\n", type: "text/plain" } });
+		const res = await audit(ask(s));
+		expect(res.status).toBe(422);
+		expect((await res.json()).error).toContain("asks Site Shaman not to audit it");
+		expect(s.hits).toEqual(["/robots.txt"]);
+		expect(read(REPORTS_FILE) + read(REQUESTS_FILE) + read(LIMIT_HITS_FILE)).toBe("");
 	});
 });
 
@@ -230,6 +275,15 @@ describe("retention", () => {
 		writeFileSync(join(dir, REPORTS_FILE), old(31) + old(2));
 		bootWith();
 		expect([rows(REQUESTS_FILE).length, rows(REPORTS_FILE).length]).toEqual([1, 1]);
+	});
+	test("limit hits older than 30 days go at start and on the timer", async () => {
+		writeFileSync(join(dir, LIMIT_HITS_FILE), old(40) + old(1));
+		bootWith();
+		expect(rows(LIMIT_HITS_FILE).length).toBe(1);
+		bootWith({ auditPurgeMs: 40 });
+		writeFileSync(join(dir, LIMIT_HITS_FILE), old(45) + old(2));
+		await Bun.sleep(300);
+		expect(rows(LIMIT_HITS_FILE).length).toBe(1);
 	});
 	test("and again on the timer", async () => {
 		bootWith({ auditPurgeMs: 40 });

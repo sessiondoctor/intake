@@ -10,7 +10,7 @@ import { createAuditService, limitMessage } from "./service";
 import type { Guard, Outcome, ServiceOptions } from "./service";
 import { normalizeSite } from "./site";
 import type { Site } from "./site";
-import { REPORTS_FILE, REQUESTS_FILE, readRows } from "./store";
+import { LIMIT_HITS_FILE, REPORTS_FILE, REQUESTS_FILE, readRows } from "./store";
 
 const T0 = Date.UTC(2026, 11, 20, 9, 0, 0);
 const sites: LocalSite[] = [];
@@ -109,7 +109,7 @@ describe("limits", () => {
 		clock = T0 + 20 * 60 * 1000;
 		const second = await svc.request(siteOf(s), open);
 		const next = new Date(T0 + 3 * HOUR_MS).toISOString();
-		expect(second).toEqual({ kind: "limited", nextAllowedAt: next, message: limitMessage(s.host, next) });
+		expect(second).toEqual({ kind: "limited", nextAllowedAt: next, message: limitMessage(s.host, next), limit: "3h" });
 		expect(homeHits(s)).toBe(1);
 		clock = T0 + 3 * HOUR_MS - 1;
 		expect(kind(await svc.request(siteOf(s), open))).toBe("limited");
@@ -245,6 +245,30 @@ describe("requests record", () => {
 	});
 });
 
+describe("limit hits record", () => {
+	test("a refused request names the limit; email, consent, site, time and outcome go to their own file", async () => {
+		const svc = make();
+		clock = T0 + 5;
+		svc.recordLimitHit("owner@person.example", "harbor.example", "3h");
+		expect(readRows(dir, LIMIT_HITS_FILE)).toEqual([{ email: "owner@person.example", consent: true, site: "harbor.example", at: T0 + 5, outcome: "limit-hit", limit: "3h" }]);
+		expect(readRows(dir, REQUESTS_FILE)).toEqual([]);
+		expect(readRows(dir, REPORTS_FILE)).toEqual([]);
+	});
+	test("the outcome says which limit decided: 3h inside 3 hours, 7d when the week is full", async () => {
+		const s = start();
+		const svc = make({ cacheMs: 1000 });
+		await svc.request(siteOf(s), open);
+		clock = T0 + 60 * 1000;
+		expect(await svc.request(siteOf(s), open)).toMatchObject({ kind: "limited", limit: "3h" });
+		for (let i = 1; i < 7; i++) {
+			clock = T0 + i * 3 * HOUR_MS;
+			await svc.request(siteOf(s), open);
+		}
+		clock = T0 + 6 * 3 * HOUR_MS + 3 * HOUR_MS;
+		expect(await svc.request(siteOf(s), open)).toMatchObject({ kind: "limited", limit: "7d" });
+	});
+});
+
 describe("retention", () => {
 	test("purge removes reports and requests older than 30 days, from the files and from the cache and limits", async () => {
 		const s = start();
@@ -252,14 +276,24 @@ describe("retention", () => {
 		await svc.request(siteOf(s), open);
 		svc.record("old@person.example", s.host);
 		clock = T0 + 29 * DAY_MS;
-		expect(svc.purge()).toEqual({ reports: 0, requests: 0 });
+		expect(svc.purge()).toEqual({ reports: 0, requests: 0, limitHits: 0 });
 		expect(await svc.request(siteOf(s), open)).toMatchObject({ kind: "report", cached: true });
 		svc.record("new@person.example", s.host);
 		clock = T0 + 31 * DAY_MS;
-		expect(svc.purge()).toEqual({ reports: 1, requests: 1 });
+		expect(svc.purge()).toEqual({ reports: 1, requests: 1, limitHits: 0 });
 		expect(readRows(dir, REPORTS_FILE)).toEqual([]);
 		expect(readRows<{ email: string }>(dir, REQUESTS_FILE).map((r) => r.email)).toEqual(["new@person.example"]);
 		expect(await svc.request(siteOf(s), open)).toMatchObject({ kind: "report", cached: false });
+	});
+	test("purge removes limit hits older than 30 days, and keeps the rest", () => {
+		const svc = make();
+		svc.recordLimitHit("old@person.example", "a.example", "3h");
+		clock = T0 + 29 * DAY_MS;
+		svc.recordLimitHit("new@person.example", "a.example", "7d");
+		expect(svc.purge()).toEqual({ reports: 0, requests: 0, limitHits: 0 });
+		clock = T0 + 31 * DAY_MS;
+		expect(svc.purge()).toEqual({ reports: 0, requests: 0, limitHits: 1 });
+		expect(readRows<{ email: string }>(dir, LIMIT_HITS_FILE).map((r) => r.email)).toEqual(["new@person.example"]);
 	});
 	test("a restart does not load rows past retention", async () => {
 		const s = start();

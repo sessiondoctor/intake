@@ -26,4 +26,5 @@ export type Status = "pass" | "fail" | "optional" | "could-not-check";
 
 export type Finding = { id: string; group: Group; status: Status; text: string; evidence: string };
 
-export type AuditReport = { site: string; takenAt: string; findings: Finding[]; notChecked: string[] };
+// fetchedAs is the host name the pages were read from (set by the fetch layer, which may try the www name).
+export type AuditReport = { site: string; takenAt: string; findings: Finding[]; notChecked: string[]; fetchedAs?: string };
