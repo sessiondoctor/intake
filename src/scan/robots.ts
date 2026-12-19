@@ -57,3 +57,11 @@ export const parseRobots = (text: string, agent: string): ((path: string) => boo
 		return best ? best.allow : true;
 	};
 };
+
+// Which group of robots.txt speaks for this agent: its own, the * group, or none (the file is silent about it).
+export const robotsCoverage = (text: string, agent: string): "own" | "wildcard" | "none" => {
+	const product = agent.split("/")[0].toLowerCase();
+	const groups = parseGroups(text);
+	if (groups.some((g) => g.agents.some((a) => a !== "*" && a !== "" && product.includes(a)))) return "own";
+	return groups.some((g) => g.agents.includes("*")) ? "wildcard" : "none";
+};

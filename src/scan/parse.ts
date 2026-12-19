@@ -12,6 +12,15 @@ export type PageFacts = {
 	stackHints: string[];
 	headerText: string;
 	footerText: string;
+	text: string;
+	headingLevels: number[];
+	metas: { key: string; content: string }[];
+	canonical: string;
+	jsonLd: string[];
+	images: { total: number; missingAlt: number; emptyAlt: number };
+	scripts: number;
+	telLinks: string[];
+	mailLinks: string[];
 };
 
 const MAX_LINKS = 500;
@@ -24,6 +33,11 @@ const MAX_STYLE = 1000;
 const MAX_TEXT_SCAN = 2000;
 const MAX_COLLECTORS = 8;
 const MAX_URLS = 3000;
+const MAX_PAGE_TEXT = 100000;
+const MAX_LEVELS = 200;
+const MAX_METAS = 60;
+const MAX_JSON_LD = 10;
+const MAX_JSON_LD_BLOCK = 100000;
 const MAX_INLINE_SCRIPT = 8000;
 // Open elements the parser may hold at once. Beyond this the page is cut: the parser keeps its own stack of open
 // elements and is quadratic in its depth, and the closer search below is linear in it, so depth is the one cost to bound.
@@ -171,6 +185,7 @@ type Entry = {
 	collect?: { kind: "heading" | "link" | "header" | "footer"; parts: string[]; length: number; link?: { href: string; text: string } };
 	form?: { action: string; method: string; fields: string[] };
 	inlineScript?: boolean;
+	jsonLd?: boolean;
 };
 
 export const parsePage = (html: string, baseUrl: string): PageFacts => {
@@ -192,6 +207,12 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 	let generator = "";
 	let inline = "";
 	let pending = "";
+	const levels: number[] = [];
+	const metas: PageFacts["metas"] = [];
+	const jsonLd: string[] = [];
+	const images = { total: 0, missingAlt: 0, emptyAlt: 0 };
+	let canonical = "";
+	let scripts = 0;
 	let stopped = false;
 	let tags = 0;
 	let parser: Parser | undefined;
@@ -203,6 +224,10 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 		const top = stack[stack.length - 1];
 		if (top?.tag === "title" && titleText === "" && !stack.some((e) => e.tag === "svg")) titleText = t;
 		if (top?.inlineScript && inline.length < MAX_INLINE_SCRIPT) inline += t.slice(0, MAX_INLINE_SCRIPT - inline.length) + " ";
+		if (top?.jsonLd && jsonLd.length > 0) {
+			const at = jsonLd.length - 1;
+			jsonLd[at] += t.slice(0, MAX_JSON_LD_BLOCK - jsonLd[at].length);
+		}
 		if (top?.hidden) return;
 		body.push(t);
 		for (const c of collectors) {
@@ -233,6 +258,13 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 
 	const open = (tag: string, a: Attribs, entry: Entry) => {
 		const raw = (attr(a, "href") ?? "").trim();
+		if (/^h[1-6]$/.test(tag) && levels.length < MAX_LEVELS) levels.push(Number(tag[1]));
+		if (tag === "img") {
+			images.total++;
+			const alt = attr(a, "alt");
+			if (alt === undefined) images.missingAlt++;
+			else if (clean(alt) === "") images.emptyAlt++;
+		}
 		if (tag === "a") {
 			const scheme = /^(mailto|tel):(.*)$/i.exec(raw);
 			if (scheme) (scheme[1].toLowerCase() === "mailto" ? mailLinks : telLinks).push(clean(safeDecode(scheme[2].split("?")[0]).slice(0, 100)));
@@ -279,7 +311,17 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 			// hints come from the markup itself, hidden or not
 			if (urls.length < MAX_URLS && (tag === "script" || tag === "link" || tag === "img" || tag === "iframe" || tag === "a")) urls.push((attr(a, "src") ?? attr(a, "href") ?? "").slice(0, 300).toLowerCase());
 			if (tag === "meta" && generator === "" && (attr(a, "name") ?? "").toLowerCase() === "generator") generator = (attr(a, "content") ?? "").slice(0, 300);
+			if (tag === "script") scripts++;
 			if (tag === "script" && attr(a, "src") === undefined) entry.inlineScript = true;
+			if (tag === "script" && (attr(a, "type") ?? "").trim().toLowerCase() === "application/ld+json" && jsonLd.length < MAX_JSON_LD) {
+				entry.jsonLd = true;
+				jsonLd.push("");
+			}
+			if (tag === "meta" && metas.length < MAX_METAS) {
+				const key = (attr(a, "property") ?? attr(a, "name") ?? "").trim().toLowerCase();
+				if (key !== "") metas.push({ key, content: cut(clean(attr(a, "content") ?? ""), 300) });
+			}
+			if (tag === "link" && canonical === "" && (attr(a, "rel") ?? "").toLowerCase().split(/\s+/).includes("canonical")) canonical = resolve(attr(a, "href"), baseUrl) ?? "";
 			// an element counts only if it is visible itself and so are all of its ancestors; form fields count even when the field itself is a hidden type only if shown
 			if (!entry.hidden) open(tag, a, entry);
 			stack.push(entry);
@@ -313,5 +355,14 @@ export const parsePage = (html: string, baseUrl: string): PageFacts => {
 		stackHints: hintsOf(generator, urls, inline),
 		headerText,
 		footerText,
+		text: cut(text, MAX_PAGE_TEXT),
+		headingLevels: levels,
+		metas,
+		canonical,
+		jsonLd,
+		images,
+		scripts,
+		telLinks: unique(telLinks.filter((t) => TEL_VALUE.test(t)), MAX_FOUND),
+		mailLinks: unique(mailLinks.flatMap(findEmails), MAX_FOUND),
 	};
 };

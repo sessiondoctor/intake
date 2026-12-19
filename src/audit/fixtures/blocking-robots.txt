@@ -1,0 +1,15 @@
+# keep AI out
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ClaudeBot
+User-agent: CCBot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+User-agent: *
+Disallow: /private/
+
+Sitemap: https://harbordental.example/sitemap.xml

@@ -234,7 +234,7 @@ describe("parser cost on hostile input", () => {
 	});
 
 	test("facts from the static fixture are pinned", () => {
-		expect(parsePage(fixture("static.html"), "https://bakery.example/")).toEqual({
+		expect(parsePage(fixture("static.html"), "https://bakery.example/")).toMatchObject({
 			url: "https://bakery.example/",
 			title: "Maple Street Bakery - fresh bread daily",
 			headings: ["Fresh bread, baked every morning", "Today's specials", "Catering"],

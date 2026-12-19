@@ -1,0 +1,28 @@
+export type FetchedFile = { status: number; body: string; contentType: string };
+
+export type FetchedPage = { url: string; status: number; headers: Record<string, string>; body: string; contentType: string };
+
+// null means the fetch failed: the caller could not reach the file at all.
+export type AuditFiles = {
+	robots: FetchedFile | null;
+	sitemap: FetchedFile | null;
+	llms: FetchedFile | null;
+	ard: FetchedFile | null;
+	mcpCard: FetchedFile | null;
+	mcpJson: FetchedFile | null;
+};
+
+export type AuditInput = {
+	site: string;
+	takenAt: string;
+	home: FetchedPage | null;
+	files: AuditFiles;
+};
+
+export type Group = "found" | "read" | "acted-on";
+
+export type Status = "pass" | "fail" | "could-not-check";
+
+export type Finding = { id: string; group: Group; status: Status; text: string; evidence: string };
+
+export type AuditReport = { site: string; takenAt: string; findings: Finding[]; notChecked: string[] };
