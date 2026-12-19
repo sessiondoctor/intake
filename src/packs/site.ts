@@ -59,6 +59,7 @@ const QUESTIONS: readonly Question[] = [
 		id: "price_pct",
 		kind: "number",
 		section: "weekly",
+		showIf: { question: "weekly_tasks", includes: "prices" },
 		prompt: "What is the biggest price change (in percent) you would make without checking with yourself first?",
 		hint: "A number from 1 to 100. If unsure, we will use 10.",
 	},
