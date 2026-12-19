@@ -78,3 +78,9 @@ Control plane handoff (SessionDoctor):
 - Retry: `bun run onboard-pending -- --data data` counts pending rows (dry run, ids only). Add `--apply` to send them. `--api-url` and `--key-file` override the env.
 - Tests start the real control plane (test-support/api.ts). Set SESSIONDOCTOR_API_DIR to the folder of the control plane checkout.
 - Consent: the stored wording covers contact about the waitlist. It does not yet say an account is created and a sign-in link emailed. The wording and CONSENT_VERSION are the owner's decision before the handoff is switched on.
+
+Skip and conditional questions (branch feature/skip-and-conditional):
+- Logic: src/logic/visibility.ts (showIf, skip state, navigation, progress), src/logic/saved.ts (storage shape, old shape loads), src/packs/compile.ts (compileFor, profileFor, skippedFor used by the page), src/packs/rulemap.ts (rule ids each question feeds).
+- To gate another question: add showIf to it in its pack and add it to GATES in src/packs/conditions.test.ts. To add a question that feeds a rule: add it to src/packs/rulemap.ts; src/packs/rulemap.test.ts fails until you do.
+- Control plane: an omitted rule is simply not sent; sessiondoctor-api mapRules only maps the rules it receives, so nothing is re-added.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
