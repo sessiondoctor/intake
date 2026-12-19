@@ -66,9 +66,9 @@ export const pickLinks = (links: { href: string }[], home: URL, max: number): st
 	return picked;
 };
 
-type Budget = { allowLoopback: boolean; maxBytes: number; requestMs: number; total: AbortSignal; resolve: Resolver; tlsCa?: string };
+export type Budget = { allowLoopback: boolean; maxBytes: number; requestMs: number; total: AbortSignal; resolve: Resolver; tlsCa?: string };
 
-type Fetched = { url: URL; status: number; contentType: string; headers: Headers; text: string; truncated: boolean };
+export type Fetched = { url: URL; status: number; contentType: string; headers: Headers; text: string; truncated: boolean };
 
 const toHeaders = (res: IncomingMessage): Headers => {
 	const h = new Headers();
@@ -159,7 +159,7 @@ const readCapped = async (res: IncomingMessage, max: number, signal: AbortSignal
 };
 
 // Every hop: URL rules, one name lookup, every address checked, connect to the checked address. Redirects are followed by hand.
-const fetchChecked = (start: string, b: Budget, wantBody: (contentType: string) => boolean, maxBytes: number): Promise<Fetched> => raceAbort(fetchHops(start, b, wantBody, maxBytes), b.total);
+export const fetchChecked = (start: string, b: Budget, wantBody: (contentType: string) => boolean, maxBytes: number): Promise<Fetched> => raceAbort(fetchHops(start, b, wantBody, maxBytes), b.total);
 
 const fetchHops = async (start: string, b: Budget, wantBody: (contentType: string) => boolean, maxBytes: number): Promise<Fetched> => {
 	let next = start;
@@ -198,9 +198,9 @@ const fetchHops = async (start: string, b: Budget, wantBody: (contentType: strin
 	throw new ScanError(MESSAGES.redirects);
 };
 
-const isHtml = (contentType: string): boolean => /^(text\/html|application\/xhtml\+xml)\b/.test(contentType);
+export const isHtml = (contentType: string): boolean => /^(text\/html|application\/xhtml\+xml)\b/.test(contentType);
 
-const explain = (e: unknown): string => {
+export const explain = (e: unknown): string => {
 	if (e instanceof ScanError) return e.message;
 	if (e instanceof BlockedAddressError) return MESSAGES.blocked;
 	const code = (e as { code?: string })?.code;
@@ -222,16 +222,19 @@ const robotsFor = async (home: URL, b: Budget): Promise<(path: string) => boolea
 	}
 };
 
+// One budget per run: the total time starts when it is made.
+export const budgetOf = (opts: ScanOptions = {}): Budget => ({
+	allowLoopback: opts.allowLoopback ?? process.env.SCAN_ALLOW_LOOPBACK === "1",
+	maxBytes: opts.maxBytes ?? LIMITS.maxBytes,
+	requestMs: opts.requestMs ?? LIMITS.requestMs,
+	total: AbortSignal.timeout(opts.totalMs ?? LIMITS.totalMs),
+	resolve: opts.resolve ?? systemResolver,
+	tlsCa: opts.tlsCa,
+});
+
 export const scanSite = async (raw: string, opts: ScanOptions = {}): Promise<ScanResult> => {
 	const maxPages = Math.max(1, Math.floor(opts.maxPages ?? LIMITS.maxPages));
-	const b: Budget = {
-		allowLoopback: opts.allowLoopback ?? process.env.SCAN_ALLOW_LOOPBACK === "1",
-		maxBytes: opts.maxBytes ?? LIMITS.maxBytes,
-		requestMs: opts.requestMs ?? LIMITS.requestMs,
-		total: AbortSignal.timeout(opts.totalMs ?? LIMITS.totalMs),
-		resolve: opts.resolve ?? systemResolver,
-		tlsCa: opts.tlsCa,
-	};
+	const b = budgetOf(opts);
 	try {
 		const first = checkUrl(raw, b.allowLoopback, true);
 		if (!first.ok) return { ok: false, error: first.reason };

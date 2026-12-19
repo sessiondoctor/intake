@@ -7,6 +7,12 @@ import { DEFAULT_PACK_ID, isPackId } from "./src/packs";
 import { cleanOwnerName, cleanProfile, cleanRules, clampAt, isSession, rememberBounded } from "./src/logic/validate";
 import { handOff, type HandoffConfig, readServiceKey, type SubmissionRow } from "./src/onboard";
 import { scanSite } from "./src/scan";
+import type { ScanOptions } from "./src/scan";
+import { runAudit } from "./src/shaman/fetch";
+import { DAY_MS, cacheMsFrom } from "./src/shaman/limits";
+import { createAuditService } from "./src/shaman/service";
+import type { Guard } from "./src/shaman/service";
+import { normalizeSite } from "./src/shaman/site";
 
 export const MAX_BODY_BYTES = 20 * 1024;
 export const SCAN_LIMIT = 10;
@@ -14,8 +20,9 @@ export const SCAN_WINDOW_MS = 60 * 1000;
 export const SCAN_CONCURRENCY = 4;
 export const SCAN_GLOBAL_PER_MINUTE = 60;
 const MAX_URL_LENGTH = 2048;
+export const AUDIT_PURGE_MS = DAY_MS;
 
-export type ServerOptions = { port: number; dataDir: string; handoff?: HandoffConfig; staticDir?: string; hostname?: string; bodyDeadlineMs?: number; maxFileBytes?: number };
+export type ServerOptions = { port: number; dataDir: string; handoff?: HandoffConfig; staticDir?: string; hostname?: string; bodyDeadlineMs?: number; maxFileBytes?: number; now?: () => number; auditCacheMs?: number; auditPurgeMs?: number; auditScan?: ScanOptions };
 
 export const EVENT_LIMIT = 120;
 export const SUBMIT_LIMIT = 10;
@@ -195,11 +202,26 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number; 
 			}
 		}
 	}
+	const clock = opts.now ?? Date.now;
+	// Read at each use, like a scan: SCAN_ALLOW_LOOPBACK is for local tests and is absent in production.
+	const loopbackAllowed = (): boolean => opts.auditScan?.allowLoopback ?? process.env.SCAN_ALLOW_LOOPBACK === "1";
+	const auditService = createAuditService({
+		dataDir: opts.dataDir,
+		now: clock,
+		cacheMs: opts.auditCacheMs ?? cacheMsFrom(process.env.AUDIT_CACHE_SECONDS),
+		append,
+		run: (site, takenAt) => runAudit(site, takenAt, { ...opts.auditScan, allowLoopback: loopbackAllowed() }),
+	});
+	// Retention: old reports and requests go at start and once a day.
+	auditService.purge();
+	const purgeTimer = setInterval(() => auditService.purge(), opts.auditPurgeMs ?? AUDIT_PURGE_MS);
+	purgeTimer.unref();
 	const eventLimiter = createRateLimiter(EVENT_LIMIT, SCAN_WINDOW_MS);
 	const submitLimiter = createRateLimiter(SUBMIT_LIMIT, SCAN_WINDOW_MS);
 	const tooMany = () => Response.json({ error: "too many requests, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
 	const scanLimiter = createRateLimiter(SCAN_LIMIT, SCAN_WINDOW_MS);
 	const globalLimiter = createRateLimiter(SCAN_GLOBAL_PER_MINUTE, SCAN_WINDOW_MS, 1);
+	const auditLimiter = createRateLimiter(SCAN_LIMIT, SCAN_WINDOW_MS);
 	let scansRunning = 0;
 	// Host values this server answers to. Filled once the port is known. The Host header of a request is never trusted
 	// on its own: a rebinding page controls it, so it must match this fixed list.
@@ -268,15 +290,61 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number; 
 		}
 	};
 
+	// Same slot rules as a scan: the cap is checked and taken with nothing awaited in between, and given back on every exit.
+	const guard: Guard = async (work) => {
+		if (!globalLimiter.allow("all", Date.now())) return "busy";
+		if (scansRunning >= SCAN_CONCURRENCY) return "busy";
+		scansRunning++;
+		try {
+			return await work();
+		} finally {
+			scansRunning--;
+		}
+	};
+
+	// Body: url (a site name or address; only the host is used), email, consent. Loopback is never settable here.
+	const onAudit = async (req: Request, client: string): Promise<Response> => {
+		if (!auditLimiter.allow(client, Date.now())) return Response.json({ error: "too many audits, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
+		const busy = () => Response.json({ error: "the scanner is busy, try again shortly" }, { status: 503, headers: { "retry-after": "10" } });
+		requireJson(req);
+		if (bodyReads >= MAX_BODY_READS) return busy();
+		bodyReads++;
+		let b: Record<string, unknown>;
+		try {
+			b = await readJson(req, deadlineMs);
+		} finally {
+			bodyReads--;
+		}
+		if (b.consent !== true) throw new HttpError(400, "consent is required");
+		if (!isValidEmail(b.email)) throw new HttpError(400, "a valid email is required");
+		const site = normalizeSite(b.url, loopbackAllowed());
+		if (!site.ok) throw new HttpError(400, site.reason);
+		const out = await auditService.request(site, guard);
+		switch (out.kind) {
+			case "busy":
+				return busy();
+			case "error":
+				return json(422, { error: out.error });
+			case "limited":
+				return Response.json({ error: out.message, nextAllowedAt: out.nextAllowedAt }, { status: 429, headers: { "retry-after": String(Math.max(1, Math.ceil((Date.parse(out.nextAllowedAt) - clock()) / 1000))) } });
+			case "report": {
+				auditService.record(b.email.trim().toLowerCase(), site.site);
+				const { kind: _kind, ...body } = out;
+				return json(200, body);
+			}
+		}
+	};
+
 	const answer = async (req: Request, srv: { requestIP: (r: Request) => { address: string } | null }): Promise<Response> => {
 		try {
 			refuseUnlessLocal(req, allowedHosts, originScheme);
 			const { pathname } = new URL(req.url);
 			const post = req.method === "POST";
-			if (pathname === "/event" || pathname === "/submit" || pathname === "/scan") {
+			if (pathname === "/event" || pathname === "/submit" || pathname === "/scan" || pathname === "/audit") {
 				if (!post) return json(405, { error: "method not allowed" });
 				const client = clientOf(req, srv.requestIP(req)?.address);
 				if (pathname === "/scan") return await onScan(req, client);
+				if (pathname === "/audit") return await onAudit(req, client);
 				return pathname === "/event" ? await onEvent(req, client) : await onSubmit(req, client);
 			}
 			if (req.method !== "GET" && req.method !== "HEAD") return json(405, { error: "method not allowed" });
@@ -305,5 +373,5 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number; 
 	const idle = async () => {
 		while (pending.size > 0) await Promise.allSettled([...pending]);
 	};
-	return { stop: () => void server.stop(true), port: server.port as number, idle };
+	return { stop: () => (clearInterval(purgeTimer), void server.stop(true)), port: server.port as number, idle };
 };

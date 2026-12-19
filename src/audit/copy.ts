@@ -1,6 +1,6 @@
 import type { Group, Status } from "./types";
 
-type Words = Record<Status, string>;
+type Words = Record<Exclude<Status, "fail" | "optional">, string> & ({ fail: string } | { optional: string });
 
 // Sentences for the owner. Plain words, statements only, no claim about ranking, safety or rules.
 export const COPY = {
@@ -31,19 +31,19 @@ export const COPY = {
 	"ard-file": {
 		group: "found",
 		pass: "The site lists its resources for AI agents in an ard.json file.",
-		fail: "The site has no ard.json file. This list for AI agents is new and optional.",
+		optional: "The site has no ard.json file. This list for AI agents is new and optional, so nothing needs to change.",
 		"could-not-check": "The ard.json file could not be checked.",
 	},
 	"ard-pointer": {
 		group: "found",
 		pass: "The site points AI agents to its resource list.",
-		fail: "Nothing on the site points AI agents to a resource list. This pointer is new and optional.",
+		optional: "Nothing on the site points AI agents to a resource list. This pointer is new and optional, so nothing needs to change.",
 		"could-not-check": "The pointer to a resource list could not be checked.",
 	},
 	"mcp-card": {
 		group: "found",
 		pass: "The site describes its AI tool server in a card that agents can read.",
-		fail: "The site has no card that describes an AI tool server. Most small business sites do not need one.",
+		optional: "The site has no card that describes an AI tool server. Most small business sites do not need one.",
 		"could-not-check": "The AI tool server card could not be checked.",
 	},
 	canonical: {

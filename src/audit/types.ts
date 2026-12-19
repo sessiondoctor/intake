@@ -21,7 +21,8 @@ export type AuditInput = {
 
 export type Group = "found" | "read" | "acted-on";
 
-export type Status = "pass" | "fail" | "could-not-check";
+// optional: a missing extra that a small business does not need, shown without alarm.
+export type Status = "pass" | "fail" | "optional" | "could-not-check";
 
 export type Finding = { id: string; group: Group; status: Status; text: string; evidence: string };
 

@@ -32,6 +32,7 @@ sh deploy/release.sh --rollback --go --restart deploy@your-server /opt/sessiondo
 | STATIC_DIR | /opt/sessiondoctor-intake/current/dist | the built interview |
 | ALLOWED_HOSTS | sessiondoctor.com | nginx passes the host without a port; the browser Origin is https://sessiondoctor.com, host part matches |
 | TRUST_PROXY | 1 | exactly one proxy hop; nginx overwrites X-Forwarded-For with the address it sees (deploy/nginx/sd-proxy.conf in the site repository) |
+| AUDIT_CACHE_SECONDS | unset (900) | Site Shaman cache lifetime in seconds; never longer than 3 hours. See docs/site-shaman-step2.md |
 | SCAN_ALLOW_LOOPBACK | absent | dogfood only; the unit also unsets it |
 Server code reads the client address from the last X-Forwarded-For entry when TRUST_PROXY=1 (server.ts, clientOf). With nginx overwriting the header there is one entry and it is the TCP peer. If the app were ever reachable without nginx (a firewall hole on port 3111), anyone could send a header and pick the rate-limit bucket. Keep 3111 bound to loopback.
 

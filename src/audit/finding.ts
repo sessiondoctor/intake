@@ -13,7 +13,9 @@ export const clip = (s: string, max = MAX_EVIDENCE): string => {
 export const finding = (id: FindingId, status: Status, evidence: string): Finding => {
 	const e = clip(evidence);
 	if (status === "pass" && e === "") throw new Error(`pass without evidence: ${id}`);
-	return { id, group: COPY[id].group, status, text: COPY[id][status], evidence: e };
+	const words: Partial<Record<Status, string>> = COPY[id];
+	const shown: Status = status === "fail" && words.optional !== undefined ? "optional" : status;
+	return { id, group: COPY[id].group, status: shown, text: words[shown] ?? "", evidence: e };
 };
 
 export const pass = (id: FindingId, evidence: string): Finding => finding(id, "pass", evidence);

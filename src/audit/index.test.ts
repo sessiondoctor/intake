@@ -68,7 +68,8 @@ describe("bare site", () => {
 	const r = auditSite(input(page(fixture("bare.html")), { robots: gone, sitemap: gone, llms: gone, ard: gone, mcpCard: gone, mcpJson: gone }));
 	test("missing things fail, not could-not-check", () => {
 		const s = statuses(r);
-		for (const id of ["robots-file", "sitemap", "llms-txt", "ard-file", "mcp-card", "canonical", "open-graph", "structured-data", "business-type", "fact-name", "fact-services", "fact-hours", "fact-phone", "fact-email", "fact-address", "headings", "no-js-text", "alt-text", "contact-route"]) expect([id, s[id]]).toEqual([id, "fail"]);
+		for (const id of ["robots-file", "sitemap", "llms-txt", "canonical", "open-graph", "structured-data", "business-type", "fact-name", "fact-services", "fact-hours", "fact-phone", "fact-email", "fact-address", "headings", "no-js-text", "alt-text", "contact-route"]) expect([id, s[id]]).toEqual([id, "fail"]);
+		for (const id of ["ard-file", "ard-pointer", "mcp-card"]) expect([id, s[id]]).toEqual([id, "optional"]);
 	});
 	test("no robots.txt turns no crawler away", () => {
 		expect(by(r, "ai-crawlers").status).toBe("pass");
@@ -218,8 +219,8 @@ describe("file checks", () => {
 	test("ard.json: object, array, junk", () => {
 		expect(ardFinding(file('{"a":1}', "application/json")).evidence).toContain("keys: a");
 		expect(ardFinding(file("[1,2]", "application/json")).evidence).toContain("2 entries");
-		expect(ardFinding(file("nope", "application/json")).status).toBe("fail");
-		expect(ardFinding(file("3", "application/json")).status).toBe("fail");
+		expect(ardFinding(file("nope", "application/json")).status).toBe("optional");
+		expect(ardFinding(file("3", "application/json")).status).toBe("optional");
 	});
 	test("mcp card: either path may carry it; prefers a pass, then an unknown", () => {
 		const ok = file('{"name":"Tools"}', "application/json");
@@ -228,16 +229,16 @@ describe("file checks", () => {
 		expect(mcpFinding(ok, gone).evidence).toBe("card name: Tools");
 		expect(mcpFinding(urlOnly, gone).evidence).toContain("https://x.example/mcp");
 		expect(mcpFinding(gone, null).status).toBe("could-not-check");
-		expect(mcpFinding(gone, gone).status).toBe("fail");
-		expect(mcpFinding(file("{}", "application/json"), gone).status).toBe("fail");
-		expect(mcpFinding(file("[]", "application/json"), gone).status).toBe("fail");
+		expect(mcpFinding(gone, gone).status).toBe("optional");
+		expect(mcpFinding(file("{}", "application/json"), gone).status).toBe("optional");
+		expect(mcpFinding(file("[]", "application/json"), gone).status).toBe("optional");
 	});
 	test("ard pointer: robots line, Link header, neither, unknown", () => {
 		const robots = file("User-agent: *\nAgentmap: https://x.example/.well-known/ard.json\n");
 		expect(pointerFinding(robots, {}).status).toBe("pass");
 		expect(pointerFinding(gone, { Link: '</.well-known/ard.json>; rel="ard"' }).evidence).toContain("Link header");
 		expect(pointerFinding(null, { link: "</a>; rel=ard" }).status).toBe("pass");
-		expect(pointerFinding(file("User-agent: *\n"), { Link: "</x>; rel=preload" }).status).toBe("fail");
+		expect(pointerFinding(file("User-agent: *\n"), { Link: "</x>; rel=preload" }).status).toBe("optional");
 		expect(pointerFinding(file("User-agent: *\n"), null).status).toBe("could-not-check");
 		expect(pointerFinding(null, {}).status).toBe("could-not-check");
 	});
@@ -352,7 +353,7 @@ describe("edge cases", () => {
 });
 
 describe("owner wording", () => {
-	const sentences = Object.values(COPY).flatMap((c) => [c.pass, c.fail, c["could-not-check"]]).concat(NOT_CHECKED);
+	const sentences = Object.values(COPY).flatMap((c) => [c.pass, "fail" in c ? c.fail : c.optional, c["could-not-check"]]).concat(NOT_CHECKED);
 	test("no contractions, no apostrophes, no questions", () => {
 		for (const s of sentences) {
 			expect([s, /['\u2019?]/.test(s)]).toEqual([s, false]);
@@ -365,7 +366,13 @@ describe("owner wording", () => {
 	test("no jargon words in sentences", () => {
 		for (const s of sentences) expect([s, /\b(JSON-LD|schema\.org|OpenGraph|canonical|DOM|SEO|MCP)\b/.test(s)]).toEqual([s, false]);
 	});
+	test("optional extras read as optional, never as a failure", () => {
+		const optional = Object.entries(COPY).filter(([, c]) => "optional" in c).map(([id]) => id);
+		expect(optional).toEqual(["ard-file", "ard-pointer", "mcp-card"]);
+		for (const id of optional) expect([id, finding(id as keyof typeof COPY, "fail", "nothing").status]).toEqual([id, "optional"]);
+		expect(finding("robots-file", "fail", "nothing").status).toBe("fail");
+	});
 	test("every id has a sentence for every status and a group", () => {
-		for (const [id, c] of Object.entries(COPY)) expect([id, Boolean(c.pass && c.fail && c["could-not-check"] && c.group)]).toEqual([id, true]);
+		for (const [id, c] of Object.entries(COPY)) expect([id, Boolean(c.pass && ("fail" in c ? c.fail : c.optional) && c["could-not-check"] && c.group)]).toEqual([id, true]);
 	});
 });
