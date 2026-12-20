@@ -60,9 +60,9 @@ describe("storeKey", () => {
 });
 
 describe("every pack", () => {
-	test("question count, besides the shared block, is 18 to 22, or 10 to 14 for the site pack", () => {
+	test("question count, besides the shared block, is 18 to 25, or 10 to 16 for the site pack", () => {
 		for (const p of ALL) {
-			const [min, max] = p.id === "site" ? [10, 14] : [18, 22];
+			const [min, max] = p.id === "site" ? [10, 16] : [18, 25];
 			const own = p.questions.filter((q) => q.section !== "control");
 			expect(own.length).toBeGreaterThanOrEqual(min);
 			expect(own.length).toBeLessThanOrEqual(max);

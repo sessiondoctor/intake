@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, humanRule, ownRule, parsePercent, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { SITE_SPEND_QUESTIONS, afterId, siteSpendRules } from "./gapcontent";
 import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
@@ -121,7 +122,7 @@ const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "banner", kind: "scenario", section: "scenarios", prompt: "A banner announcing a promotion is ready. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
-const QUESTIONS = withShared(OWN_QUESTIONS);
+const QUESTIONS = withShared(afterId(OWN_QUESTIONS, "price_pct", SITE_SPEND_QUESTIONS));
 
 const KIND_LABEL: Readonly<Record<string, string>> = {
 	wordpress: "WordPress website",
@@ -149,6 +150,7 @@ const compileRules = (a: Answers): Rule[] => [
 	fixed("brand_change", "Changes to the logo, colours, fonts, or brand wording (name, tagline, slogans) always need your approval."),
 	humanRule("separate_javascript", "Keep JavaScript in separate files. Never put script inside a page or an inline handler."),
 	...sharedRules(a),
+	...siteSpendRules(a),
 	...ownRule(a),
 ];
 

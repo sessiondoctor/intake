@@ -20,10 +20,10 @@ describe("appointments questions", () => {
 		expect(q.options!.map((o) => o.value)).toEqual(["salon", "studio", "clinic", "personal training", "other service"]);
 	});
 
-	test("weekly tasks offer eight tasks, six scenarios, six never questions", () => {
+	test("weekly tasks offer eight tasks, six scenarios, nine never questions", () => {
 		expect(questions.find((x) => x.id === "weekly_tasks")!.options!.length).toBe(8);
 		expect(questions.filter((q) => q.kind === "scenario").map((q) => q.id)).toEqual(SCENARIOS);
-		expect(questions.filter((q) => q.section === "never").length).toBe(6);
+		expect(questions.filter((q) => q.section === "never").length).toBe(9);
 	});
 });
 

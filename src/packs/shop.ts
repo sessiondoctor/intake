@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { TEMPLATES, fixed, ownRule, parseParam, parsePercent, reviewRule, scenarioRules, withParams, withPct } from "../logic/rules";
 import type { ParamSpec, Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { ESCALATION_QUESTIONS, TERMS, VOICE_EXAMPLES, beforeId, escalationRules, termsQuestion, termsRules, voiceQuestions, voiceRules } from "./gapcontent";
 import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
@@ -167,7 +168,7 @@ const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "chargeback_case", kind: "scenario", section: "scenarios", prompt: "A customer disputes a payment with their bank. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
-const QUESTIONS = withShared(OWN_QUESTIONS);
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [...voiceQuestions(VOICE_EXAMPLES.shop), termsQuestion(TERMS.shop)]), ESCALATION_QUESTIONS);
 
 const SCENARIO_RULES = [
 	["late_refund", "Refunds after the return window has closed need your approval before they are paid."],
@@ -190,6 +191,9 @@ const compileRules = (a: Answers): Rule[] => [
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
 	...sharedRules(a),
+	...escalationRules(a),
+	...voiceRules(a),
+	...termsRules(a, TERMS.shop),
 	...ownRule(a),
 ];
 

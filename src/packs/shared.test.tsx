@@ -7,6 +7,7 @@ import { NOT_ENFORCED } from "../logic/rules";
 import { parseSaved } from "../logic/saved";
 import type { Answers } from "../logic/types";
 import { compileFor, skippedFor } from "./compile";
+import { ESCALATION_QUESTIONS } from "./gapcontent";
 import { PACKS } from "./index";
 import { rulesOf } from "./rulemap";
 import { CONTROL_HEADING, MAX_DETAIL, SHARED_QUESTIONS, detail, sharedRules, withShared } from "./shared";
@@ -41,7 +42,8 @@ describe("the shared block", () => {
 			expect([p.id, p.questions.slice(at, at + SHARED_QUESTIONS.length)]).toEqual([p.id, [...SHARED_QUESTIONS]]);
 			for (const q of p.questions.slice(at, at + SHARED_QUESTIONS.length)) expect(q).toBe(SHARED_QUESTIONS.find((s) => s.id === q.id)!);
 			expect(p.questions.slice(0, at).every((q) => q.section !== "scenarios")).toBe(true);
-			expect(p.questions.slice(at + SHARED_QUESTIONS.length).every((q) => q.section === "scenarios")).toBe(true);
+			const extra = p.questions.slice(at + SHARED_QUESTIONS.length).filter((q) => ESCALATION_QUESTIONS.includes(q)).length;
+			expect(p.questions.slice(at + SHARED_QUESTIONS.length + extra).every((q) => q.section === "scenarios")).toBe(true);
 		}
 	});
 

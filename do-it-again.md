@@ -108,3 +108,13 @@ Shared interview questions (branch feature/shared-questions):
 Dark-mode pack links (branch fix/dark-pack-links):
 - Cause: src/index.css had no rule for a, so the pack picker links on the landing page used browser default blue (#0000EE) and visited purple (#551A8B): 1.66:1 and 1.42:1 on the dark card (#1E242E).
 - Fix: a, a:visited use var(--accent) underlined; a:hover uses var(--ink) with a thicker underline. Accent on card is 5.72:1 light, 7.45:1 dark. Test in src/theme.test.tsx (links). Not run in a browser.
+
+Gap content pass (branch feature/gap-content-pass):
+- One file, src/packs/gapcontent.ts: five question definitions with their pure rule functions. escalation (unsure, unsure_name, rule unsure_ask), voice (voice, voice_avoid, rule voice_style), claims (terms, rule terms_wording, per-pack TERMS topic), customer data (never_user_data, rule user_data), site spending (site_spend, site_spend_amount, rule site_spend). All are human rules, skippable, never conditional. Owner text goes through detail() and is quoted with a data sentence.
+- Placement: beforeId and afterId (pure) put voice and terms before never_text, user data after never_customer_message (software), site spending after price_pct (site). Escalation joins the control block after handoff: withShared(own, ESCALATION_QUESTIONS).
+- Packs: escalation in restaurant, contractor, agency, shop, property, appointments; voice in restaurant, contractor, shop, bookkeeping, property, appointments; terms in software, agency, shop, bookkeeping, appointments; user data in software; site spending in site.
+- Tables: src/packs/rulemap.ts (CONTENT_RULES_OF, CONTENT_PACKS, DETAILS_OF) and src/packs/gapmap.ts (CONTENT_GAPS). voice_avoid shapes voice_style without owning it (skipping the words keeps the tone rule).
+- src/packs/gapstep.test.ts: the exceptions table is empty. A new gap id fails the test until every pack has a question.
+- To add a pack to a question: add the pack to its row in rulemap.ts and gapmap.ts, and place the question in the pack file; src/packs/gapcontent.test.tsx PLACEMENT fails until the tests agree.
+- src/packs/wording.test.ts pins the claims question (terms) as approved wording its two guards would flag.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.

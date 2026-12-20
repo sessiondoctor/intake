@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { TEMPLATES, fixed, ownRule, parseParam, reviewRule, scenarioRules, withParams } from "../logic/rules";
 import type { ParamSpec, Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { TERMS, VOICE_EXAMPLES, beforeId, termsQuestion, termsRules, voiceQuestions, voiceRules } from "./gapcontent";
 import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
@@ -174,7 +175,7 @@ const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "client_question", kind: "scenario", section: "scenarios", prompt: "A client asks a question about their numbers. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
-const QUESTIONS = withShared(OWN_QUESTIONS);
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [...voiceQuestions(VOICE_EXAMPLES.bookkeeping), termsQuestion(TERMS.bookkeeping)]));
 
 const SCENARIO_RULES = [
 	["deadline_extension", "Requests for a deadline extension need your approval before they are sent."],
@@ -197,6 +198,8 @@ const compileRules = (a: Answers): Rule[] => [
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
 	...sharedRules(a),
+	...voiceRules(a),
+	...termsRules(a, TERMS.bookkeeping),
 	...ownRule(a),
 ];
 

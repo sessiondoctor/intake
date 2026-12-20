@@ -61,10 +61,11 @@ export const SHARED_QUESTIONS: readonly Question[] = [
 ];
 
 // Where a pack's own questions end: the shared block goes right before the first scenario, or last when a pack has none.
-export const withShared = (own: readonly Question[]): readonly Question[] => {
+// A pack may add questions to the end of the block (escalation, src/packs/gapcontent.ts).
+export const withShared = (own: readonly Question[], extra: readonly Question[] = []): readonly Question[] => {
 	const at = own.findIndex((q) => q.section === "scenarios");
 	const cut = at < 0 ? own.length : at;
-	return [...own.slice(0, cut), ...SHARED_QUESTIONS, ...own.slice(cut)];
+	return [...own.slice(0, cut), ...SHARED_QUESTIONS, ...extra, ...own.slice(cut)];
 };
 
 // Owner text that reaches a rule is data: markup characters and quotes are removed, whitespace and control characters become one space, and it is capped.
@@ -80,7 +81,7 @@ export const detail = (a: Answers, id: string): string => {
 		.trim();
 };
 
-const quoted = (s: string): string => `"${s}"`;
+export const quoted = (s: string): string => `"${s}"`;
 
 const undoRule = (choice: unknown): Rule[] =>
 	choice === "ask"

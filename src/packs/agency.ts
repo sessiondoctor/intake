@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parsePercent, reviewRule, scenarioRules, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { ESCALATION_QUESTIONS, TERMS, beforeId, escalationRules, termsQuestion, termsRules } from "./gapcontent";
 import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
@@ -192,7 +193,7 @@ const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "payment_reminder", kind: "scenario", section: "scenarios", prompt: "A client invoice is overdue and a reminder is due. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
-const QUESTIONS = withShared(OWN_QUESTIONS);
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [termsQuestion(TERMS.agency)]), ESCALATION_QUESTIONS);
 
 const SCENARIO_RULES = [
 	["deliverable_ready", "Finished deliverables need your approval before they are sent to the client."],
@@ -216,6 +217,8 @@ const compileRules = (a: Answers): Rule[] => [
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
 	...sharedRules(a),
+	...escalationRules(a),
+	...termsRules(a, TERMS.agency),
 	...ownRule(a),
 ];
 
