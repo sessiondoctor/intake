@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parsePercent, reviewRule, scenarioRules, withParams, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { ESCALATION_QUESTIONS, TERMS, VOICE_EXAMPLES, beforeId, escalationRules, termsQuestion, termsRules, voiceQuestions, voiceRules } from "./gapcontent";
 import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
@@ -162,7 +163,7 @@ const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "waitlist_offer", kind: "scenario", section: "scenarios", prompt: "A slot opens up and a waitlisted client could take it. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
-const QUESTIONS = withShared(OWN_QUESTIONS);
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [...voiceQuestions(VOICE_EXAMPLES.appointments), termsQuestion(TERMS.appointments)]), ESCALATION_QUESTIONS);
 
 const SCENARIO_RULES = [
 	["client_reschedule", "Moving a client's booking needs your approval before the client is told."],
@@ -182,6 +183,9 @@ const compileRules = (a: Answers): Rule[] => [
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
 	...sharedRules(a),
+	...escalationRules(a),
+	...voiceRules(a),
+	...termsRules(a, TERMS.appointments),
 	...ownRule(a),
 ];
 

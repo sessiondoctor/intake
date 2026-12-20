@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parseParam, reviewRule, scenarioRules, TEMPLATES, withParams } from "../logic/rules";
 import type { ParamSpec, Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { ESCALATION_QUESTIONS, VOICE_EXAMPLES, beforeId, escalationRules, voiceQuestions, voiceRules } from "./gapcontent";
 import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
@@ -161,7 +162,7 @@ const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "owner_payout", kind: "scenario", section: "scenarios", prompt: "An owner payout is ready to be sent. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
-const QUESTIONS = withShared(OWN_QUESTIONS);
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [...voiceQuestions(VOICE_EXAMPLES.property)]), ESCALATION_QUESTIONS);
 
 const SCENARIO_RULES = [
 	["emergency_repair", "Emergency repairs need your approval before a vendor is sent."],
@@ -183,6 +184,8 @@ const compileRules = (a: Answers): Rule[] => [
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
 	...sharedRules(a),
+	...escalationRules(a),
+	...voiceRules(a),
 	...ownRule(a),
 ];
 

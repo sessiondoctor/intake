@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parsePercent, reviewRule, scenarioRules, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { ESCALATION_QUESTIONS, VOICE_EXAMPLES, beforeId, escalationRules, voiceQuestions, voiceRules } from "./gapcontent";
 import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
@@ -185,7 +186,7 @@ const OWN_QUESTIONS: readonly Question[] = [
 	},
 ];
 
-const QUESTIONS = withShared(OWN_QUESTIONS);
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [...voiceQuestions(VOICE_EXAMPLES.restaurant)]), ESCALATION_QUESTIONS);
 
 const SCENARIO_RULES = [
 	["holiday_hours", "Holiday opening hours need your approval before they are published."],
@@ -205,6 +206,8 @@ const compileRules = (a: Answers): Rule[] => {
 		...(weekly.includes("reviews") ? reviewRule(a.never_review_reply) : []),
 		...scenarioRules(a, SCENARIO_RULES),
 		...sharedRules(a),
+		...escalationRules(a),
+		...voiceRules(a),
 		...ownRule(a),
 	];
 };

@@ -20,9 +20,9 @@ describe("shop questions", () => {
 		expect(questions.find((x) => x.id === "weekly_tasks")!.options!.length).toBe(8);
 	});
 
-	test("six scenarios, five never questions, four number questions", () => {
+	test("six scenarios, eight never questions, four number questions", () => {
 		expect(questions.filter((q) => q.kind === "scenario").map((q) => q.id)).toEqual(SCENARIOS);
-		expect(questions.filter((q) => q.section === "never").length).toBe(5);
+		expect(questions.filter((q) => q.section === "never").length).toBe(8);
 		expect(questions.filter((q) => q.kind === "number").length).toBe(4);
 	});
 });

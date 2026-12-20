@@ -50,9 +50,9 @@ describe("contractor questions", () => {
 		expect(opt("response_time")).toEqual(["5 minutes", "1 hour", "same day"]);
 	});
 
-	test("six scenarios and six never questions", () => {
+	test("six scenarios and eight never questions", () => {
 		expect(questions.filter((q) => q.kind === "scenario").length).toBe(6);
-		expect(questions.filter((q) => q.section === "never").length).toBe(6);
+		expect(questions.filter((q) => q.section === "never").length).toBe(8);
 	});
 });
 

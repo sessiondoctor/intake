@@ -10,10 +10,10 @@ const { compileRules, buildProfile, questions } = site;
 const find = (rules: ReturnType<typeof compileRules>, id: string) => rules.find((r) => r.id === id);
 
 describe("site questions", () => {
-	test("question count, besides the shared block, is 10 to 14 and ids are unique", () => {
+	test("question count, besides the shared block, is 10 to 16 and ids are unique", () => {
 		const own = questions.filter((q) => q.section !== "control");
 		expect(own.length).toBeGreaterThanOrEqual(10);
-		expect(own.length).toBeLessThanOrEqual(14);
+		expect(own.length).toBeLessThanOrEqual(16);
 		const ids = questions.map((q) => q.id);
 		expect(new Set(ids).size).toBe(ids.length);
 	});

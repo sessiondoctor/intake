@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Answers, Question } from "../logic/types";
 import { PACKS } from "./index";
-import { RULES_OF, rulesOf } from "./rulemap";
+import { DETAILS_OF, RULES_OF, rulesOf } from "./rulemap";
 import type { Pack } from "./types";
 
 // Rules that no question feeds: they are always proposed. A new entry here is a decision, so it is pinned.
@@ -58,7 +58,7 @@ describe("rule map", () => {
 
 			test("a question whose answer changes a rule lists that rule", () => {
 				for (const q of pack.questions.filter((x) => x.id !== "weekly_tasks")) {
-					for (const r of changedBy(pack, q)) expect([q.id, r, rulesOf(pack.id, q.id).includes(r)]).toEqual([q.id, r, true]);
+					for (const r of changedBy(pack, q)) expect([q.id, r, rulesOf(pack.id, q.id).includes(r) || (DETAILS_OF[q.id] ?? []).includes(r)]).toEqual([q.id, r, true]);
 				}
 			});
 

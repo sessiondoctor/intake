@@ -3,14 +3,8 @@ import { GAP_IDS, questionsForGap } from "./gapmap";
 import { PACKS } from "./index";
 
 // Gaps a pack has no question for yet, each with the reason. Every other gap id must have a question in every pack.
-// Remove a pack from here when its question exists (the test fails if the exception is stale). The content pass for these gaps is separate from the shared block.
-const EXCEPTIONS: Readonly<Record<string, { packs: readonly string[]; reason: string }>> = {
-	spend_limits: { packs: ["site"], reason: "Content pass pending: a limit on amounts is not yet a question in the site pack, although it asks about price changes." },
-	escalation: { packs: ["restaurant", "contractor", "agency", "shop", "property", "appointments"], reason: "Content pass pending: who to ask when unsure is not yet a question in these packs." },
-	voice_brand: { packs: ["restaurant", "contractor", "shop", "bookkeeping", "property", "appointments"], reason: "Content pass pending: tone and brand wording is not yet a question in these packs." },
-	legal_text: { packs: ["software", "agency", "shop", "bookkeeping", "appointments"], reason: "Content pass pending: claims and disclosures are not yet a question in these packs." },
-	customer_data: { packs: ["software"], reason: "Content pass pending: what customer data the agent may touch is not yet a question in the software pack." },
-};
+// Remove a pack from here when its question exists (the test fails if the exception is stale). The gap content pass (src/packs/gapcontent.ts) emptied it: add a pack back only with a reason.
+const EXCEPTIONS: Readonly<Record<string, { packs: readonly string[]; reason: string }>> = {};
 
 const SHARED_GAPS = ["records", "undo", "rule_changes", "handoff"];
 

@@ -4,6 +4,7 @@ import type { Answers } from "../logic/types";
 import { compileFor, profileFor, skippedFor } from "./compile";
 import { PACKS } from "./index";
 import { restaurant } from "./restaurant";
+import { rulesOf } from "./rulemap";
 import { shop } from "./shop";
 import { site } from "./site";
 
@@ -78,10 +79,10 @@ describe("compileFor: skipped", () => {
 		}
 	});
 
-	test("every number question in every pack: skipped drops, blank defaults", () => {
+	test("every number question that feeds a rule, in every pack: skipped drops, blank defaults", () => {
 		for (const pack of Object.values(PACKS)) {
 			const all: Answers = { weekly_tasks: pack.questions.find((q) => q.id === "weekly_tasks")!.options!.map((o) => o.value) };
-			for (const q of pack.questions.filter((x) => x.kind === "number")) {
+			for (const q of pack.questions.filter((x) => x.kind === "number" && rulesOf(pack.id, x.id).length > 0)) {
 				const before = idsOf(compileFor(pack, all, []));
 				const after = idsOf(compileFor(pack, all, [q.id]));
 				expect([pack.id, q.id, after.length < before.length]).toEqual([pack.id, q.id, true]);

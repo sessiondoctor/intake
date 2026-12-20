@@ -58,7 +58,7 @@ describe("orderForGaps", () => {
 	test("with no gaps, or none this pack covers, the order is the pack order", () => {
 		const sw = PACKS.software;
 		expect(orderForGaps(sw.questions, sw.id, [])).toEqual([...sw.questions]);
-		expect(orderForGaps(sw.questions, sw.id, ["legal_text", "customer_data"])).toEqual([...sw.questions]);
+		expect(orderForGaps(sw.questions, sw.id, ["not_a_gap"])).toEqual([...sw.questions]);
 		expect(orderForGaps(sw.questions, "no_such_pack", ["approvals"])).toEqual([...sw.questions]);
 	});
 
@@ -88,7 +88,8 @@ describe("orderForGaps", () => {
 
 describe("missing gaps", () => {
 	test("lists the gaps a pack has no question for, and the plain line says so", () => {
-		expect(missingGaps("software", ["legal_text", "approvals", "customer_data"])).toEqual(["legal_text", "customer_data"]);
+		expect(missingGaps("software", ["legal_text", "approvals", "customer_data"])).toEqual([]);
+		expect(missingGaps("no_such_pack", ["approvals", "undo"])).toEqual(["approvals", "undo"]);
 		expect(missingGaps("software", ["approvals"])).toEqual([]);
 		expect(missingLine([])).toBeUndefined();
 		expect(missingLine(["undo"])).toBe("This pack has no question yet for: a way to reverse a mistake.");

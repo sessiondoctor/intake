@@ -21,9 +21,9 @@ describe("bookkeeping questions", () => {
 		expect(questions.find((x) => x.id === "practice_type")!.options!.map((o) => o.value)).toEqual(["bookkeeping", "accounting", "legal", "consulting", "other professional"]);
 	});
 
-	test("five scenarios and six never questions", () => {
+	test("five scenarios and nine never questions", () => {
 		expect(questions.filter((q) => q.kind === "scenario").map((q) => q.id)).toEqual(SCENARIOS);
-		expect(questions.filter((q) => q.section === "never").length).toBe(6);
+		expect(questions.filter((q) => q.section === "never").length).toBe(9);
 	});
 });
 

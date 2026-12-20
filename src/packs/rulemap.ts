@@ -146,7 +146,35 @@ const SHARED_RULES_OF: Readonly<Record<string, readonly string[]>> = {
 	handoff: ["handoff_plan"],
 };
 
+// The rule each gap content question feeds (src/packs/gapcontent.ts), and the packs that carry it.
+const CONTENT_RULES_OF: Readonly<Record<string, readonly string[]>> = {
+	unsure: ["unsure_ask"],
+	voice: ["voice_style"],
+	terms: ["terms_wording"],
+	never_user_data: ["user_data"],
+	site_spend: ["site_spend"],
+};
+
+const CONTENT_PACKS: Readonly<Record<string, readonly string[]>> = {
+	unsure: ["restaurant", "contractor", "agency", "shop", "property", "appointments"],
+	voice: ["restaurant", "contractor", "shop", "bookkeeping", "property", "appointments"],
+	terms: ["software", "agency", "shop", "bookkeeping", "appointments"],
+	never_user_data: ["software"],
+	site_spend: ["site"],
+};
+
+const contentRulesOf = (pack: string): Readonly<Record<string, readonly string[]>> =>
+	Object.fromEntries(Object.entries(CONTENT_RULES_OF).filter(([q]) => CONTENT_PACKS[q].includes(pack)));
+
+// A detail question that shapes a rule it does not own: skipping the detail drops the detail, not the rule.
+// The words to avoid change the voice rule when the tone is blank; skipping the tone question drops the whole rule.
+export const DETAILS_OF: Readonly<Record<string, readonly string[]>> = {
+	voice_avoid: ["voice_style"],
+};
+
 // Every pack also carries the shared questions (src/packs/shared.ts), so their rules are added here once.
-export const RULES_OF: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.fromEntries(Object.entries(PACK_RULES).map(([pack, rules]) => [pack, { ...rules, ...SHARED_RULES_OF }]));
+export const RULES_OF: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.fromEntries(
+	Object.entries(PACK_RULES).map(([pack, rules]) => [pack, { ...rules, ...SHARED_RULES_OF, ...contentRulesOf(pack) }]),
+);
 
 export const rulesOf = (packId: string, questionId: string): readonly string[] => RULES_OF[packId]?.[questionId] ?? [];

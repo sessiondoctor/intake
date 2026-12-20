@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, humanRule, ownRule, reviewRule, scenarioRules } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { TERMS, USER_DATA_QUESTION, afterId, beforeId, termsQuestion, termsRules, userDataRules } from "./gapcontent";
 import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
@@ -209,7 +210,7 @@ const OWN_QUESTIONS: readonly Question[] = [
 	scenario("dependency_update", "A major dependency update is ready. What should happen?", "Ask me first", "Merge it without asking"),
 ];
 
-const QUESTIONS = withShared(OWN_QUESTIONS);
+const QUESTIONS = withShared(beforeId(afterId(OWN_QUESTIONS, "never_customer_message", [USER_DATA_QUESTION]), "never_text", [termsQuestion(TERMS.software)]));
 
 const SCENARIO_RULES = [
 	["agent_blocked", "An agent that is blocked stops and asks you before it works around the block."],
@@ -252,6 +253,8 @@ const compileRules = (a: Answers): Rule[] => [
 	fixed("escalation", `An agent that is blocked says so and asks ${ANSWERS_TO[text(a, "answers_to")] ?? ANSWERS_TO.me} instead of guessing.`),
 	...scenarioRules(a, SCENARIO_RULES),
 	...sharedRules(a),
+	...termsRules(a, TERMS.software),
+	...userDataRules(a),
 	...ownRule(a),
 ];
 

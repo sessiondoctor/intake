@@ -22,10 +22,10 @@ describe("property questions", () => {
 		expect(questions.some((x) => x.kind === "number")).toBe(false);
 	});
 
-	test("weekly tasks offer eight tasks, six scenarios, six never questions", () => {
+	test("weekly tasks offer eight tasks, six scenarios, eight never questions", () => {
 		expect(questions.find((x) => x.id === "weekly_tasks")!.options!.length).toBe(8);
 		expect(questions.filter((q) => q.kind === "scenario").map((q) => q.id)).toEqual(SCENARIOS);
-		expect(questions.filter((q) => q.section === "never").length).toBe(6);
+		expect(questions.filter((q) => q.section === "never").length).toBe(8);
 	});
 });
 
