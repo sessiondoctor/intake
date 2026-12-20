@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parsePercent, reviewRule, scenarioRules, withParams, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
 const SHOW_ME = { value: "approve", label: "Ask me first" };
@@ -11,7 +12,7 @@ const YES_RECOMMENDED = [
 	{ value: "no", label: "No, that is fine" },
 ];
 
-const QUESTIONS: readonly Question[] = [
+const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your business?" },
 	{
 		id: "trade",
@@ -157,6 +158,8 @@ const QUESTIONS: readonly Question[] = [
 	{ id: "financing_change", kind: "scenario", section: "scenarios", prompt: "Your financing offer changes. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
+const QUESTIONS = withShared(OWN_QUESTIONS);
+
 const SCENARIO_RULES = [
 	["gallery_photos", "New project photos need your approval before they go in the gallery."],
 	["promo_banner", "Seasonal promotion banners need your approval before they go on your site."],
@@ -176,6 +179,7 @@ const compileRules = (a: Answers): Rule[] => [
 	...(a.never_share_photos === "ok" ? [] : [fixed("customer_privacy", "Customer photos and addresses are never shared without the customer's permission.")]),
 	fixed("website_contact", "Changes to website forms and contact details always need your approval."),
 	...scenarioRules(a, SCENARIO_RULES),
+	...sharedRules(a),
 	...ownRule(a),
 ];
 

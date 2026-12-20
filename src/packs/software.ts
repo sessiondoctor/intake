@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, humanRule, ownRule, reviewRule, scenarioRules } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
 const ASK_FIRST = { value: "approve", label: "Ask me first" };
@@ -36,7 +37,7 @@ const scenario = (id: string, prompt: string, approve: string, auto: string): Qu
 	],
 });
 
-const QUESTIONS: readonly Question[] = [
+const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your project or agent team?" },
 	{
 		id: "project_kind",
@@ -208,6 +209,8 @@ const QUESTIONS: readonly Question[] = [
 	scenario("dependency_update", "A major dependency update is ready. What should happen?", "Ask me first", "Merge it without asking"),
 ];
 
+const QUESTIONS = withShared(OWN_QUESTIONS);
+
 const SCENARIO_RULES = [
 	["agent_blocked", "An agent that is blocked stops and asks you before it works around the block."],
 	["agent_handoff", "Handoffs from one agent to another need your approval before the next agent starts."],
@@ -248,6 +251,7 @@ const compileRules = (a: Answers): Rule[] => [
 	humanRule("separate_javascript", "Keep JavaScript in separate files. Never put script inside a page or an inline handler."),
 	fixed("escalation", `An agent that is blocked says so and asks ${ANSWERS_TO[text(a, "answers_to")] ?? ANSWERS_TO.me} instead of guessing.`),
 	...scenarioRules(a, SCENARIO_RULES),
+	...sharedRules(a),
 	...ownRule(a),
 ];
 

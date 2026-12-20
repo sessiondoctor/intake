@@ -15,9 +15,10 @@ const REQUIRED_IDS = [
 ];
 
 describe("QUESTIONS", () => {
-	test("QUESTIONS has between 18 and 22 items", () => {
-		expect(QUESTIONS.length).toBeGreaterThanOrEqual(18);
-		expect(QUESTIONS.length).toBeLessThanOrEqual(22);
+	test("QUESTIONS has between 18 and 22 items of its own, besides the shared block", () => {
+		const own = QUESTIONS.filter((q) => q.section !== "control");
+		expect(own.length).toBeGreaterThanOrEqual(18);
+		expect(own.length).toBeLessThanOrEqual(22);
 	});
 
 	test("question ids are unique", () => {
@@ -49,8 +50,8 @@ describe("QUESTIONS", () => {
 		expect(q.options!.map((o) => o.value)).toEqual(["menu", "prices", "hours", "specials", "supplier", "social", "reviews"]);
 	});
 
-	test("sections cover basics, weekly, never, scenarios", () => {
+	test("sections cover basics, weekly, never, control, scenarios", () => {
 		const sections = new Set(QUESTIONS.map((q) => q.section));
-		expect([...sections].sort()).toEqual(["basics", "never", "scenarios", "weekly"]);
+		expect([...sections].sort()).toEqual(["basics", "control", "never", "scenarios", "weekly"]);
 	});
 });

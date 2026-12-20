@@ -2,6 +2,7 @@ import type { FormEvent } from "react";
 import { percentNote } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
 import { isRequired, nextStep, prevStep, progressOf, toggleSkip } from "../logic/visibility";
+import { CONTROL_HEADING } from "../packs/shared";
 
 type Props = {
 	questions: readonly Question[];
@@ -76,6 +77,11 @@ export const Interview = ({ questions, answers, skipped = [], step, onChange, on
 			<p className="small">
 				Question {position} of {total}
 			</p>
+			{q.section === "control" && (
+				<h2 className="small">
+					<strong>{CONTROL_HEADING}</strong>
+				</h2>
+			)}
 			<fieldset>
 				<legend>
 					<label htmlFor={q.id}>{q.prompt}</label>

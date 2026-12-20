@@ -95,3 +95,12 @@ Doctor gap review, interview side (branch feature/doctor-gaps):
 - To cover a gap with another question: add its id to GAPS_OF for that pack. Conditional questions (showIf) are left out on purpose; src/packs/gapmap.test.ts checks the table against the real packs.
 - Gaps with no question yet: rule_changes (every pack), undo (every pack), records (all but software), handoff (all but software), escalation, voice_brand, legal_text in several packs; see the table in the merge notes.
 - Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+
+Shared interview questions (branch feature/shared-questions):
+- One block, src/packs/shared.ts: SHARED_QUESTIONS (undo, rule_changes, rule_changes_name, records, handoff, handoff_contact; section "control", heading "How you stay in control"), withShared (places the block before the first scenario of a pack), sharedRules (the one compile function every pack calls), detail (owner text: markup characters and quotes removed, whitespace flattened, 200 characters).
+- Each pack renames its own array to OWN_QUESTIONS, sets QUESTIONS = withShared(OWN_QUESTIONS) and calls ...sharedRules(a) in compileRules. A pack never rewords the block.
+- Rule ids: undo_first, rules_locked, keep_record, handoff_plan. All are humanRule (carry the not enforced note). The control plane needs no change: an id with no builder becomes a human rule with its text.
+- src/packs/rulemap.ts and src/packs/gapmap.ts add the shared rows to every pack (SHARED_RULES_OF, SHARED_GAPS_OF). The two detail questions feed no rule: skipping one drops the detail, not the rule.
+- To add a gap area: add the question to SHARED_QUESTIONS, a rule to sharedRules, a row in both shared tables.
+- src/packs/gapstep.test.ts: every doctor gap id needs a mapped question in every pack, unless the one EXCEPTIONS table lists that pack with a reason. A stale exception also fails.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
