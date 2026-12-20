@@ -104,3 +104,7 @@ Shared interview questions (branch feature/shared-questions):
 - To add a gap area: add the question to SHARED_QUESTIONS, a rule to sharedRules, a row in both shared tables.
 - src/packs/gapstep.test.ts: every doctor gap id needs a mapped question in every pack, unless the one EXCEPTIONS table lists that pack with a reason. A stale exception also fails.
 - Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+
+Dark-mode pack links (branch fix/dark-pack-links):
+- Cause: src/index.css had no rule for a, so the pack picker links on the landing page used browser default blue (#0000EE) and visited purple (#551A8B): 1.66:1 and 1.42:1 on the dark card (#1E242E).
+- Fix: a, a:visited use var(--accent) underlined; a:hover uses var(--ink) with a thicker underline. Accent on card is 5.72:1 light, 7.45:1 dark. Test in src/theme.test.tsx (links). Not run in a browser.
