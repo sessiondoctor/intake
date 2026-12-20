@@ -115,15 +115,15 @@ describe("owner-approved wording", () => {
 		expect(TERMS.software.topic).toBe(topics.software);
 		for (const [pack, topic] of Object.entries(topics)) {
 			const q = PACKS[pack].questions.find((x) => x.id === "terms")!;
-			expect(q.prompt).toBe(`Should your agent ever publish or send ${topic} without checking with you first?`);
+			expect(q.prompt).toBe(`Before your agent publishes or sends ${topic}, what should it do?`);
 			expect(q.hint).toBe("We recommend that you approve first.");
 			expect(q.options!.map((o) => [o.value, o.label])).toEqual([
-				["approve", "Yes, I approve the wording first (recommended)"],
-				["reuse", "Only wording I have already approved, ask me about anything new"],
-				["ok", "No, that is fine"],
+				["approve", "Ask me to approve the wording first (recommended)"],
+				["reuse", "Reuse wording I have already approved, and ask me about anything new"],
+				["ok", "Go ahead without asking"],
 			]);
 		}
-		expect(termsQuestion({ topic: "T" }).prompt).toBe("Should your agent ever publish or send T without checking with you first?");
+		expect(termsQuestion({ topic: "T" }).prompt).toBe("Before your agent publishes or sends T, what should it do?");
 	});
 
 	test("customer data and site spending prompts and choices", () => {
@@ -198,8 +198,8 @@ describe("claims and wording", () => {
 		for (const pack of PLACEMENT.terms) {
 			const t = TERMS[pack];
 			const approve = text(termsRules({ terms: "approve" }, t))[0];
-			expect(approve).toBe(pack === "bookkeeping" ? "Tax or legal advice, disclaimers and statements of what the firm covers are never given or sent without your approval." : `${t.topic[0].toUpperCase()}${t.topic.slice(1)} is never published or sent without your approval.`);
-			expect(text(termsRules({ terms: "reuse" }, t))).toEqual([`The agent may reuse ${t.topic} wording that you have already approved. Anything new or changed needs your approval first.`]);
+			expect(approve).toBe(`Before the agent publishes or sends ${t.topic}, it must ask for your approval.`);
+			expect(text(termsRules({ terms: "reuse" }, t))).toEqual([`For ${t.topic}, the agent may reuse wording that you have already approved. Anything new or changed needs your approval first.`]);
 			expect(termsRules({ terms: "ok" }, t)).toEqual([]);
 		}
 	});
@@ -340,7 +340,7 @@ describe("saved progress and screens", () => {
 		expect(show("shop", "unsure")).toContain("Stop and ask someone I name");
 		expect(show("shop", "unsure")).toContain("Skip, this does not apply");
 		expect(show("shop", "voice")).not.toContain("How you stay in control");
-		expect(show("shop", "terms")).toContain("Only wording I have already approved, ask me about anything new");
+		expect(show("shop", "terms")).toContain("Reuse wording I have already approved, and ask me about anything new");
 		expect(show("software", "never_user_data")).toContain("Ask me first each time");
 		expect(show("site", "site_spend")).toContain("It may spend up to an amount I give, and must ask above that");
 		expect(show("site", "site_spend_amount")).toContain("<input");
@@ -352,7 +352,7 @@ describe("saved progress and screens", () => {
 		const html = renderToString(<Results profile={p.buildProfile({})} rules={rules} onRules={() => undefined} track={() => undefined} onBack={() => undefined} onNext={() => undefined} />);
 		expect(html).toContain("ask this person before doing anything");
 		expect(html).toContain("warm and friendly tone");
-		expect(html).toContain("may reuse promises about returns");
+		expect(html).toContain("For promises about returns, refunds, warranty, delivery times, or what a product can do, the agent may reuse wording");
 		expect(html).not.toContain("<script>");
 		expect(toMarkdown(p.buildProfile({}), rules)).not.toContain("<script>");
 		expect(rules.filter((r) => ["unsure_ask", "voice_style", "terms_wording"].includes(r.id)).every((r) => r.note === NOT_ENFORCED)).toBe(true);

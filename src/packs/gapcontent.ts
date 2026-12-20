@@ -107,40 +107,35 @@ export const voiceRules = (a: Answers): Rule[] => {
 	return body === undefined ? [] : [humanRule("voice_style", body)];
 };
 
-// 6.3 Claims and wording. The shape is shared; only the topic differs. approve overrides the rule sentence for a pack that needs its own.
-export type Terms = { topic: string; approve?: string };
+// 6.3 Claims and wording. The shape is shared; only the topic differs.
+export type Terms = { topic: string };
 
 export const TERMS: Readonly<Record<string, Terms>> = {
 	software: { topic: "wording about licences, terms of use, privacy, or how customer data is handled" },
 	agency: { topic: "promises to clients, such as deadlines, results or contract terms" },
 	shop: { topic: "promises about returns, refunds, warranty, delivery times, or what a product can do" },
-	bookkeeping: {
-		topic: "tax or legal advice, a disclaimer, or a statement of what your firm covers",
-		approve: "Tax or legal advice, disclaimers and statements of what the firm covers are never given or sent without your approval.",
-	},
+	bookkeeping: { topic: "tax or legal advice, a disclaimer, or a statement of what your firm covers" },
 	appointments: { topic: "cancellation or deposit terms, or claims about treatment results or safety" },
 };
-
-const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const termsQuestion = (terms: Terms): Question => ({
 	id: "terms",
 	kind: "choice",
 	section: "never",
-	prompt: `Should your agent ever publish or send ${terms.topic} without checking with you first?`,
+	prompt: `Before your agent publishes or sends ${terms.topic}, what should it do?`,
 	hint: RECOMMEND_APPROVE,
 	options: [
-		{ value: "approve", label: "Yes, I approve the wording first (recommended)" },
-		{ value: "reuse", label: "Only wording I have already approved, ask me about anything new" },
-		{ value: "ok", label: "No, that is fine" },
+		{ value: "approve", label: "Ask me to approve the wording first (recommended)" },
+		{ value: "reuse", label: "Reuse wording I have already approved, and ask me about anything new" },
+		{ value: "ok", label: "Go ahead without asking" },
 	],
 });
 
 export const termsRules = (a: Answers, terms: Terms): Rule[] =>
 	a.terms === "approve"
-		? [humanRule("terms_wording", terms.approve ?? `${capital(terms.topic)} is never published or sent without your approval.`)]
+		? [humanRule("terms_wording", `Before the agent publishes or sends ${terms.topic}, it must ask for your approval.`)]
 		: a.terms === "reuse"
-			? [humanRule("terms_wording", `The agent may reuse ${terms.topic} wording that you have already approved. Anything new or changed needs your approval first.`)]
+			? [humanRule("terms_wording", `For ${terms.topic}, the agent may reuse wording that you have already approved. Anything new or changed needs your approval first.`)]
 			: [];
 
 // 6.4 Customer data, software only.

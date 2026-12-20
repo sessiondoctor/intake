@@ -16,10 +16,6 @@ const backwards = (q: Question): boolean => /\bwithout\b/i.test(q.prompt) && (q.
 
 const ALL = Object.values(PACKS).flatMap((pack) => pack.questions.map((q) => ({ where: `${pack.id}.${q.id}`, q })));
 
-// Owner-approved wording that these two guards flag (the claims question: "...without checking with you first?" answered by "Yes, I approve the wording first"). Pinned so a new case is a decision.
-const APPROVED_AS_WRITTEN = new Set(["terms"]);
-const CHECKED = ALL.filter(({ q }) => !APPROVED_AS_WRITTEN.has(q.id));
-
 describe("question wording", () => {
 	test("every pack is scanned", () => {
 		expect(Object.keys(PACKS).length).toBe(9);
@@ -41,7 +37,7 @@ describe("question wording", () => {
 	});
 
 	test("no prompt asks about something without approval and offers an approve-first Yes", () => {
-		expect(CHECKED.filter(({ q }) => backwards(q)).map(({ where }) => where)).toEqual([]);
+		expect(ALL.filter(({ q }) => backwards(q)).map(({ where }) => where)).toEqual([]);
 	});
 
 	test("no prompt, hint, or option label holds a double negative", () => {
@@ -50,7 +46,7 @@ describe("question wording", () => {
 	});
 
 	test("a Yes and No question that starts with Should or Do you want is not answered by a different Yes", () => {
-		for (const { where, q } of CHECKED) {
+		for (const { where, q } of ALL) {
 			const first = q.options?.[0]?.label ?? "";
 			if (!/^yes/i.test(first)) continue;
 			expect([where, /^(?:do you want to|should an agent (?:ask|ask first))/i.test(q.prompt)]).toEqual([where, true]);

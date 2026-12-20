@@ -118,3 +118,7 @@ Gap content pass (branch feature/gap-content-pass):
 - To add a pack to a question: add the pack to its row in rulemap.ts and gapmap.ts, and place the question in the pack file; src/packs/gapcontent.test.tsx PLACEMENT fails until the tests agree.
 - src/packs/wording.test.ts pins the claims question (terms) as approved wording its two guards would flag.
 - Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+
+## Claims question reworded
+
+The claims question no longer asks "without checking": the prompt is "Before your agent publishes or sends TOPIC, what should it do?" with choices ask me first, reuse approved wording, go ahead without asking. One rule sentence template for all packs. The wording guard exemption is gone, so a backwards yes or no now fails the test.
