@@ -17,7 +17,7 @@ export const GAP_LABELS: Readonly<Record<string, string>> = {
 
 // For each pack, the question ids that cover a gap. A gap that is missing here has no question in that pack yet: the interview says so and asks nothing extra.
 // Conditional questions (showIf) are left out on purpose: they only reorder safely when the question they depend on stays first. src/packs/gapmap.test.ts checks this table against the real packs.
-export const GAPS_OF: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+const PACK_GAPS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
 	restaurant: {
 		approvals: ["never_allergen", "never_promise"],
 		spend_limits: ["discount_pct", "refund_request"],
@@ -74,5 +74,18 @@ export const GAPS_OF: Readonly<Record<string, Readonly<Record<string, readonly s
 		customer_data: ["never_health_details", "never_text_clients"],
 	},
 };
+
+// The shared questions that cover a gap in every pack (src/packs/shared.ts). A detail question stays next to its choice when the gap pulls them to the front.
+const SHARED_GAPS_OF: Readonly<Record<string, readonly string[]>> = {
+	undo: ["undo"],
+	rule_changes: ["rule_changes", "rule_changes_name"],
+	records: ["records"],
+	handoff: ["handoff", "handoff_contact"],
+};
+
+// Every pack also covers undo, rule_changes, records and handoff with the shared questions (src/packs/shared.ts); a pack's own questions for the same gap follow them.
+export const GAPS_OF: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.fromEntries(
+	Object.entries(PACK_GAPS).map(([pack, gaps]) => [pack, { ...gaps, ...Object.fromEntries(Object.entries(SHARED_GAPS_OF).map(([gap, ids]) => [gap, [...ids, ...(gaps[gap] ?? [])]])) }]),
+);
 
 export const questionsForGap = (packId: string, gapId: string): readonly string[] => (Object.hasOwn(GAPS_OF, packId) ? GAPS_OF[packId][gapId] : undefined) ?? [];

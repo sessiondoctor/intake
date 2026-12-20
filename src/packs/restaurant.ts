@@ -2,12 +2,13 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parsePercent, reviewRule, scenarioRules, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
 const SHOW_ME = { value: "approve", label: "Ask me first" };
 const AUTO = { value: "auto", label: "Go ahead without asking" };
 
-const QUESTIONS: readonly Question[] = [
+const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your business?" },
 	{
 		id: "kind",
@@ -184,6 +185,8 @@ const QUESTIONS: readonly Question[] = [
 	},
 ];
 
+const QUESTIONS = withShared(OWN_QUESTIONS);
+
 const SCENARIO_RULES = [
 	["holiday_hours", "Holiday opening hours need your approval before they are published."],
 	["refund_request", "Refunds need your approval before they are promised to a customer."],
@@ -201,6 +204,7 @@ const compileRules = (a: Answers): Rule[] => {
 		...(a.never_promise === "no" ? [fixed("never_promise", "Health claims and delivery time promises are never published without your approval.")] : []),
 		...(weekly.includes("reviews") ? reviewRule(a.never_review_reply) : []),
 		...scenarioRules(a, SCENARIO_RULES),
+		...sharedRules(a),
 		...ownRule(a),
 	];
 };

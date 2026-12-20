@@ -1,6 +1,6 @@
 // For each pack, the rule ids a question feeds. Skipping a question, or hiding it by a condition, drops these rules and applies no default.
 // weekly_tasks is not listed: it only switches rules on, and an omitted weekly_tasks already removes them. src/packs/rulemap.test.ts checks this table against the real packs.
-export const RULES_OF: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+const PACK_RULES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
 	restaurant: {
 		price_pct: ["price_change"],
 		discount_pct: ["discount"],
@@ -137,5 +137,16 @@ export const RULES_OF: Readonly<Record<string, Readonly<Record<string, readonly 
 		waitlist_offer: ["waitlist_offer"],
 	},
 };
+
+// The rule each shared question feeds. The two detail questions (a name, a contact) feed no rule of their own: skipping a detail removes the detail, not the rule.
+const SHARED_RULES_OF: Readonly<Record<string, readonly string[]>> = {
+	undo: ["undo_first"],
+	rule_changes: ["rules_locked"],
+	records: ["keep_record"],
+	handoff: ["handoff_plan"],
+};
+
+// Every pack also carries the shared questions (src/packs/shared.ts), so their rules are added here once.
+export const RULES_OF: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.fromEntries(Object.entries(PACK_RULES).map(([pack, rules]) => [pack, { ...rules, ...SHARED_RULES_OF }]));
 
 export const rulesOf = (packId: string, questionId: string): readonly string[] => RULES_OF[packId]?.[questionId] ?? [];

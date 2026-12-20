@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parsePercent, reviewRule, scenarioRules, withParams, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
 const SHOW_ME = { value: "approve", label: "Ask me first" };
@@ -11,7 +12,7 @@ const YES_RECOMMENDED = [
 	{ value: "no", label: "No, that is fine" },
 ];
 
-const QUESTIONS: readonly Question[] = [
+const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your business?" },
 	{
 		id: "business_type",
@@ -161,6 +162,8 @@ const QUESTIONS: readonly Question[] = [
 	{ id: "waitlist_offer", kind: "scenario", section: "scenarios", prompt: "A slot opens up and a waitlisted client could take it. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
+const QUESTIONS = withShared(OWN_QUESTIONS);
+
 const SCENARIO_RULES = [
 	["client_reschedule", "Moving a client's booking needs your approval before the client is told."],
 	["calendar_block", "Blocking time on your calendar needs your approval."],
@@ -178,6 +181,7 @@ const compileRules = (a: Answers): Rule[] => [
 	...(a.never_text_clients === "ok" ? [] : [withParams("customer_contact", { quiet_start: 21, quiet_end: 8 })]),
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
+	...sharedRules(a),
 	...ownRule(a),
 ];
 

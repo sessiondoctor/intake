@@ -58,16 +58,16 @@ describe("orderForGaps", () => {
 	test("with no gaps, or none this pack covers, the order is the pack order", () => {
 		const sw = PACKS.software;
 		expect(orderForGaps(sw.questions, sw.id, [])).toEqual([...sw.questions]);
-		expect(orderForGaps(sw.questions, sw.id, ["rule_changes", "undo"])).toEqual([...sw.questions]);
+		expect(orderForGaps(sw.questions, sw.id, ["legal_text", "customer_data"])).toEqual([...sw.questions]);
 		expect(orderForGaps(sw.questions, "no_such_pack", ["approvals"])).toEqual([...sw.questions]);
 	});
 
 	test("a question that covers two gaps appears once; the rest keep their relative order", () => {
 		const sw = PACKS.software;
 		const out = ids(orderForGaps(sw.questions, sw.id, ["escalation", "handoff"]));
-		expect(out.slice(0, 3)).toEqual(["answers_to", "agent_blocked", "agent_handoff"]);
+		expect(out.slice(0, 5)).toEqual(["answers_to", "agent_blocked", "handoff", "handoff_contact", "agent_handoff"]);
 		expect(out.filter((i) => i === "agent_blocked").length).toBe(1);
-		expect(out.slice(3)).toEqual(ids(sw.questions).filter((i) => !out.slice(0, 3).includes(i)));
+		expect(out.slice(5)).toEqual(ids(sw.questions).filter((i) => !out.slice(0, 5).includes(i)));
 	});
 
 	test("conditional questions stay behind the question they depend on, in every pack for every gap set", () => {
@@ -88,7 +88,7 @@ describe("orderForGaps", () => {
 
 describe("missing gaps", () => {
 	test("lists the gaps a pack has no question for, and the plain line says so", () => {
-		expect(missingGaps("software", ["undo", "approvals", "rule_changes"])).toEqual(["undo", "rule_changes"]);
+		expect(missingGaps("software", ["legal_text", "approvals", "customer_data"])).toEqual(["legal_text", "customer_data"]);
 		expect(missingGaps("software", ["approvals"])).toEqual([]);
 		expect(missingLine([])).toBeUndefined();
 		expect(missingLine(["undo"])).toBe("This pack has no question yet for: a way to reverse a mistake.");

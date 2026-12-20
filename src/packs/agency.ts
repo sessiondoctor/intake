@@ -2,6 +2,7 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parsePercent, reviewRule, scenarioRules, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
 const SHOW_ME = { value: "approve", label: "Ask me first" };
@@ -17,7 +18,7 @@ const SIGNOFF: Record<string, string> = {
 	both: "you and the client in writing",
 };
 
-const QUESTIONS: readonly Question[] = [
+const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your agency or practice?" },
 	{
 		id: "agency_kind",
@@ -191,6 +192,8 @@ const QUESTIONS: readonly Question[] = [
 	{ id: "payment_reminder", kind: "scenario", section: "scenarios", prompt: "A client invoice is overdue and a reminder is due. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
+const QUESTIONS = withShared(OWN_QUESTIONS);
+
 const SCENARIO_RULES = [
 	["deliverable_ready", "Finished deliverables need your approval before they are sent to the client."],
 	["invoice_ready", "Invoices need your approval before they are sent."],
@@ -212,6 +215,7 @@ const compileRules = (a: Answers): Rule[] => [
 	...(a.never_brand === "no" ? [] : [fixed("brand_change", "Changes to a client's logo, colours, fonts, or brand wording (name, tagline, slogans) need your approval before they are made.")]),
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
+	...sharedRules(a),
 	...ownRule(a),
 ];
 
