@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Exit } from "./components/Exit";
 import { Findings } from "./components/Findings";
+import { GapBanner } from "./components/GapBanner";
 import { Interview } from "./components/Interview";
 import { Landing } from "./components/Landing";
 import { Results } from "./components/Results";
@@ -9,13 +10,14 @@ import { ThemeSwitch } from "./components/ThemeSwitch";
 import { api } from "./logic/api";
 import { createEvent, isOwnSession, shouldSend } from "./logic/events";
 import type { EventType } from "./logic/events";
+import { fromViewStep, missingGaps, orderForGaps, parseGaps, startStep, toViewStep } from "./logic/gaps";
 import type { Rule } from "./logic/rules";
 import { parseSaved, serializeSaved } from "./logic/saved";
 import type { Answers } from "./logic/types";
 import { activeAnswers } from "./logic/visibility";
 import { PRODUCT_NAME } from "./copy";
 import { IDLE_LIMIT_MS, keysToClear, kioskMode, resetAll, resetApplies, shouldReset } from "./kiosk";
-import { selectPack, storeKey } from "./packs";
+import { isPackId, selectPack, storeKey } from "./packs";
 import { compileFor, profileFor, skippedFor } from "./packs/compile";
 import { checklistFor, platformOf } from "./scan/checklist";
 import { buildFindings } from "./scan/findings";
@@ -46,7 +48,13 @@ export const App = () => {
 	const saved = useMemo(() => parseSaved(readStore(key), pack.questions), [key, pack]);
 	const [stage, setStage] = useState<Stage>("landing");
 	const [answers, setAnswers] = useState<Answers>(saved.answers);
-	const [step, setStep] = useState(saved.step);
+	// Gap ids from the doctor link: read once, kept in memory only, never saved and never sent. With no pack chosen yet they wait for the picker links.
+	const linkGaps = useMemo(() => parseGaps(window.location.search), []);
+	const packChosen = useMemo(() => isPackId(new URLSearchParams(window.location.search).get("pack")) || isPackId(import.meta.env.VITE_PACK), []);
+	const gaps = useMemo(() => (packChosen ? linkGaps : []), [packChosen, linkGaps]);
+	const shown = useMemo(() => orderForGaps(pack.questions, pack.id, gaps), [pack, gaps]);
+	const missing = useMemo(() => missingGaps(pack.id, gaps), [pack, gaps]);
+	const [step, setStep] = useState(() => startStep(shown, pack.questions, Object.keys(saved.answers).length === 0 && saved.skipped.length === 0, saved.step));
 	const [skipped, setSkipped] = useState<string[]>(saved.skipped);
 	const [rules, setRules] = useState<Rule[]>([]);
 	const scanKey = `${key}-scan`;
@@ -129,7 +137,7 @@ export const App = () => {
 	const startOver = () => {
 		resetAll(window.localStorage, [key, scanKey]);
 		setAnswers({});
-		setStep(0);
+		setStep(startStep(shown, pack.questions, true, 0));
 		setSkipped([]);
 		setScanState(null);
 		setRules([]);
@@ -162,10 +170,11 @@ export const App = () => {
 					</button>
 				</p>
 			)}
-			{stage === "landing" && <Landing pack={pack} onStart={start} hasSaved={Object.keys(answers).length > 0 || skipped.length > 0} onStartOver={startOver} />}
+			{stage === "landing" && <Landing pack={pack} gaps={linkGaps} onStart={start} hasSaved={Object.keys(answers).length > 0 || skipped.length > 0} onStartOver={startOver} />}
 			{stage === "scan" && <Scan onResult={onScanned} onSkip={() => setStage("interview")} onBack={toLanding} />}
 			{stage === "findings" && scanState && <Findings findings={scanState.findings} onChange={onFindings} onBack={() => setStage("scan")} onNext={() => setStage("interview")} />}
-			{stage === "interview" && <Interview questions={pack.questions} answers={answers} skipped={skipped} step={step} onChange={onAnswers} onDone={finish} onExit={toLanding} />}
+			{stage === "interview" && gaps.length > 0 && <GapBanner missing={missing} />}
+			{stage === "interview" && <Interview questions={shown} answers={answers} skipped={skipped} step={toViewStep(shown, pack.questions, step)} onChange={(a, s, sk) => onAnswers(a, fromViewStep(shown, pack.questions, s), sk)} onDone={finish} onExit={toLanding} />}
 			{stage === "results" && <Results profile={profile} rules={rules} skipped={skippedItems} onRules={setRules} track={track} onBack={() => setStage("interview")} onNext={() => setStage("exit")} checklist={checklist} />}
 			{stage === "exit" && <Exit pack={pack} profile={profile} rules={rules} session={session} track={track} onBack={() => setStage("results")} extras={extras} onNextCustomer={kiosk ? askReset : undefined} />}
 		</main>

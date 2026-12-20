@@ -91,6 +91,23 @@ p {
 	color: var(--muted);
 }
 
+.gap-banner {
+	background: color-mix(in srgb, var(--accent) 12%, var(--card));
+	border-left: 4px solid var(--accent);
+	color: var(--ink);
+	padding: 12px;
+	margin-bottom: 12px;
+	overflow-wrap: anywhere;
+}
+
+.gap-banner p {
+	margin: 0;
+}
+
+.gap-banner p + p {
+	margin-top: 6px;
+}
+
 .notice {
 	background: color-mix(in srgb, var(--accent) 12%, var(--card));
 	border-left: 4px solid var(--accent);
