@@ -84,3 +84,14 @@ Skip and conditional questions (branch feature/skip-and-conditional):
 - To gate another question: add showIf to it in its pack and add it to GATES in src/packs/conditions.test.ts. To add a question that feeds a rule: add it to src/packs/rulemap.ts; src/packs/rulemap.test.ts fails until you do.
 - Control plane: an omitted rule is simply not sent; sessiondoctor-api mapRules only maps the rules it receives, so nothing is re-added.
 - Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+
+
+Doctor gap review, interview side (branch feature/doctor-gaps):
+- Link shape from the doctor: /interview/?pack=<id>&gaps=<id,id>. Ten gap ids, listed in src/packs/gapmap.ts (GAP_IDS, GAP_LABELS, GAPS_OF).
+- src/logic/gaps.ts: parseGaps (pure; unknown ids, repeats and junk dropped, ten at most), orderForGaps (gap questions first, nothing removed or changed), missingGaps and missingLine (plain line when a pack has no question for a gap), step translation helpers, packHref, GAP_BANNER (owner-approved copy, exact).
+- src/components/GapBanner.tsx: banner above the questions, rendered by App.tsx. Not dismissible: one short line, theme colours (var(--ink), var(--card), var(--accent)), wraps on small screens.
+- Nothing stored or sent: the gaps are read from the address once, kept in memory, and used only to order questions and to build the pack picker links. Saved progress stays {answers, step, skipped}; the step is saved in the pack's own order (translated back from the shown order), so a reload without the link resumes at the same question. src/logic/gaps.test.ts fails if any other source file mentions gaps.
+- No pack param (and no VITE_PACK): the gaps are not applied; the pack picker links on the landing page carry the known gap ids (?pack=x&gaps=...), so they apply after the pick.
+- To cover a gap with another question: add its id to GAPS_OF for that pack. Conditional questions (showIf) are left out on purpose; src/packs/gapmap.test.ts checks the table against the real packs.
+- Gaps with no question yet: rule_changes (every pack), undo (every pack), records (all but software), handoff (all but software), escalation, voice_brand, legal_text in several packs; see the table in the merge notes.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
