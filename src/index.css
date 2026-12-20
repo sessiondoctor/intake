@@ -158,6 +158,19 @@ button[aria-pressed="true"] {
 	color: var(--bg);
 }
 
+/* Links use theme tokens; the browser blue and purple are unreadable on the dark card (1.66:1, 1.42:1). */
+a,
+a:visited {
+	color: var(--accent);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+a:hover {
+	color: var(--ink);
+	text-decoration-thickness: 2px;
+}
+
 :focus-visible {
 	outline: 3px solid #1c64f2;
 	outline-offset: 2px;
