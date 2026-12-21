@@ -2,6 +2,8 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parseParam, reviewRule, scenarioRules, TEMPLATES, withParams } from "../logic/rules";
 import type { ParamSpec, Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { ESCALATION_QUESTIONS, VOICE_EXAMPLES, beforeId, escalationRules, voiceQuestions, voiceRules } from "./gapcontent";
+import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
 const SHOW_ME = { value: "approve", label: "Ask me first" };
@@ -19,7 +21,7 @@ TEMPLATES.repair_limit = {
 	render: (p) => `Repairs and maintenance that cost more than $${p.amount} need your approval before they are ordered.`,
 };
 
-const QUESTIONS: readonly Question[] = [
+const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your business?" },
 	{
 		id: "portfolio",
@@ -160,6 +162,8 @@ const QUESTIONS: readonly Question[] = [
 	{ id: "owner_payout", kind: "scenario", section: "scenarios", prompt: "An owner payout is ready to be sent. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [...voiceQuestions(VOICE_EXAMPLES.property)]), ESCALATION_QUESTIONS);
+
 const SCENARIO_RULES = [
 	["emergency_repair", "Emergency repairs need your approval before a vendor is sent."],
 	["entry_notice", "Notices of entry need your approval before they are sent to a tenant."],
@@ -179,6 +183,9 @@ const compileRules = (a: Answers): Rule[] => [
 	...(a.never_tenant_details === "ok" ? [] : [fixed("tenant_privacy", "Tenant names, phone numbers, and payment details are never shared outside the people involved.")]),
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
+	...sharedRules(a),
+	...escalationRules(a),
+	...voiceRules(a),
 	...ownRule(a),
 ];
 

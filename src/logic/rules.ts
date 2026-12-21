@@ -100,3 +100,5 @@ export const setParam = (rules: Rule[], id: string, key: string, value: number |
 
 export const countStatuses = (rules: Rule[]): Record<RuleStatus, number> =>
 	rules.reduce<Record<RuleStatus, number>>((c, r) => ({ ...c, [r.status]: c[r.status] + 1 }), { proposed: 0, confirmed: 0, adjusted: 0, discarded: 0 });
+
+export const withoutRules = (rules: Rule[], ids: readonly string[]): Rule[] => rules.filter((r) => !ids.includes(r.id));

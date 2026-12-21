@@ -2,6 +2,8 @@ import { profileBuilder, text } from "../logic/profile";
 import { TEMPLATES, fixed, ownRule, parseParam, parsePercent, reviewRule, scenarioRules, withParams, withPct } from "../logic/rules";
 import type { ParamSpec, Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { ESCALATION_QUESTIONS, TERMS, VOICE_EXAMPLES, beforeId, escalationRules, termsQuestion, termsRules, voiceQuestions, voiceRules } from "./gapcontent";
+import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
 const SHOW_ME = { value: "approve", label: "Ask me first" };
@@ -18,7 +20,7 @@ const SUPPLIER_AMOUNT = amount(500);
 TEMPLATES.refund_amount = { params: { amount: REFUND_AMOUNT }, render: (p) => `Refunds above ${p.amount} need your approval before they are paid.` };
 TEMPLATES.supplier_spend = { params: { amount: SUPPLIER_AMOUNT }, render: (p) => `Supplier orders above ${p.amount} need your approval before they are placed.` };
 
-const QUESTIONS: readonly Question[] = [
+const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your shop?" },
 	{
 		id: "shop_type",
@@ -102,6 +104,7 @@ const QUESTIONS: readonly Question[] = [
 		id: "price_change_pct",
 		kind: "number",
 		section: "weekly",
+		showIf: { question: "weekly_tasks", includes: "prices" },
 		prompt: "When you change a price, what is the biggest change (in percent) you would make without double-checking?",
 		hint: "A number from 1 to 100. If unsure, we will use 10.",
 	},
@@ -165,6 +168,8 @@ const QUESTIONS: readonly Question[] = [
 	{ id: "chargeback_case", kind: "scenario", section: "scenarios", prompt: "A customer disputes a payment with their bank. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [...voiceQuestions(VOICE_EXAMPLES.shop), termsQuestion(TERMS.shop)]), ESCALATION_QUESTIONS);
+
 const SCENARIO_RULES = [
 	["late_refund", "Refunds after the return window has closed need your approval before they are paid."],
 	["sold_out", "Changes to a listing for a sold out item need your approval before they go live."],
@@ -185,6 +190,10 @@ const compileRules = (a: Answers): Rule[] => [
 	...(a.never_customer_data === "ok" ? [] : [fixed("customer_privacy", "Customer names, addresses, and order details are never shared outside the shop except for delivery.")]),
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
+	...sharedRules(a),
+	...escalationRules(a),
+	...voiceRules(a),
+	...termsRules(a, TERMS.shop),
 	...ownRule(a),
 ];
 

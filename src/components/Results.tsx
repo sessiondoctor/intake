@@ -3,6 +3,7 @@ import type { EventType } from "../logic/events";
 import type { Profile } from "../logic/profile";
 import { TEMPLATES, adjustRule, countStatuses, setStatus } from "../logic/rules";
 import type { Rule, RuleStatus } from "../logic/rules";
+import type { SkippedItem } from "../packs/compile";
 
 type Props = {
 	profile: Profile;
@@ -12,7 +13,10 @@ type Props = {
 	onBack: () => void;
 	onNext: () => void;
 	checklist?: string[];
+	skipped?: SkippedItem[];
 };
+
+export const skippedNote = (item: SkippedItem): string => (item.ruleCount > 0 ? "Skipped: this rule is not applied" : "Skipped: this answer is not used");
 
 const LABEL: Record<RuleStatus, string> = { proposed: "Not reviewed yet", confirmed: "Confirmed", adjusted: "Adjusted", discarded: "Discarded" };
 
@@ -87,7 +91,7 @@ const RuleCard = ({ rule, rules, onRules, track }: { rule: Rule; rules: Rule[]; 
 	);
 };
 
-export const Results = ({ profile, rules, onRules, track, onBack, onNext, checklist = [] }: Props) => {
+export const Results = ({ profile, rules, onRules, track, onBack, onNext, checklist = [], skipped = [] }: Props) => {
 	const c = countStatuses(rules);
 	return (
 		<section className="card">
@@ -116,6 +120,19 @@ export const Results = ({ profile, rules, onRules, track, onBack, onNext, checkl
 			<p className="small" aria-live="polite">
 				{c.confirmed} confirmed, {c.adjusted} adjusted, {c.discarded} discarded, {c.proposed} not reviewed yet.
 			</p>
+			{skipped.length > 0 && (
+				<>
+					<h2>Skipped questions</h2>
+					<ul className="skipped-list">
+						{skipped.map((item) => (
+							<li key={item.id}>
+								{item.prompt}
+								<span className="small"> {skippedNote(item)}</span>
+							</li>
+						))}
+					</ul>
+				</>
+			)}
 			{checklist.length > 0 && (
 				<>
 					<h2>How an agent would get access</h2>

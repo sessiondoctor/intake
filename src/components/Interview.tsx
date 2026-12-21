@@ -1,20 +1,26 @@
 import type { FormEvent } from "react";
 import { percentNote } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { isRequired, nextStep, prevStep, progressOf, toggleSkip } from "../logic/visibility";
+import { CONTROL_HEADING } from "../packs/shared";
 
 type Props = {
 	questions: readonly Question[];
 	answers: Answers;
+	skipped?: readonly string[];
 	step: number;
-	onChange: (a: Answers, step: number) => void;
+	onChange: (a: Answers, step: number, skipped: string[]) => void;
 	onDone: () => void;
 	onExit: () => void;
 };
 
+export const SKIP_LABEL = "Skip, this does not apply";
+export const SKIPPED_NOTE = "Skipped. Nothing is applied for this question.";
+
 const asText = (v: string | string[] | undefined): string => (Array.isArray(v) ? v.join(", ") : (v ?? ""));
 const asList = (v: string | string[] | undefined): string[] => (Array.isArray(v) ? v : []);
 
-export const canAdvance = (q: Question, answers: Answers): boolean => q.id !== "business_name" || asText(answers[q.id]).trim() !== "";
+export const canAdvance = (q: Question, answers: Answers): boolean => !isRequired(q) || asText(answers[q.id]).trim() !== "";
 
 const Field = ({ q, value, set }: { q: Question; value: string | string[] | undefined; set: (v: string | string[]) => void }) => {
 	if (q.kind === "text") {
@@ -48,38 +54,66 @@ const Field = ({ q, value, set }: { q: Question; value: string | string[] | unde
 	);
 };
 
-export const Interview = ({ questions, answers, step, onChange, onDone, onExit }: Props) => {
+export const Interview = ({ questions, answers, skipped = [], step, onChange, onDone, onExit }: Props) => {
 	const q = questions[step];
-	const last = step === questions.length - 1;
+	const required = isRequired(q);
+	const isSkipped = !required && skipped.includes(q.id);
+	const nextAt = nextStep(questions, answers, skipped, step);
+	const prevAt = prevStep(questions, answers, skipped, step);
+	const last = nextAt === undefined;
+	const { position, total } = progressOf(questions, answers, skipped, step);
 	const ok = canAdvance(q, answers);
 	const next = (e?: FormEvent) => {
 		e?.preventDefault();
 		if (!ok) return;
-		if (last) onDone();
-		else onChange(answers, step + 1);
+		if (nextAt === undefined) onDone();
+		else onChange(answers, nextAt, skipped);
 	};
 	return (
 		<form className="card" onSubmit={next} key={q.id}>
-			<div className="progress" role="progressbar" aria-valuemin={1} aria-valuemax={questions.length} aria-valuenow={step + 1} aria-label="Progress">
-				<div className="bar" style={{ width: `${((step + 1) / questions.length) * 100}%` }} />
+			<div className="progress" role="progressbar" aria-valuemin={1} aria-valuemax={total} aria-valuenow={position} aria-label="Progress">
+				<div className="bar" style={{ width: `${(position / total) * 100}%` }} />
 			</div>
 			<p className="small">
-				Question {step + 1} of {questions.length}
+				Question {position} of {total}
 			</p>
+			{q.section === "control" && (
+				<h2 className="small">
+					<strong>{CONTROL_HEADING}</strong>
+				</h2>
+			)}
 			<fieldset>
 				<legend>
 					<label htmlFor={q.id}>{q.prompt}</label>
 				</legend>
 				{q.hint && <p className="small">{q.hint}</p>}
-				<Field q={q} value={answers[q.id]} set={(v) => onChange({ ...answers, [q.id]: v }, step)} />
-				{q.kind === "number" && percentNote(asText(answers[q.id])) && (
-					<p className="error" role="alert">
-						{percentNote(asText(answers[q.id]))}
-					</p>
+				{isSkipped ? (
+					<div className="skipped" role="status">
+						<p>{SKIPPED_NOTE}</p>
+						<button type="button" autoFocus onClick={() => onChange(answers, step, toggleSkip(skipped, q, false))}>
+							Answer it instead
+						</button>
+					</div>
+				) : (
+					<>
+						<Field q={q} value={answers[q.id]} set={(v) => onChange({ ...answers, [q.id]: v }, step, skipped)} />
+						{q.kind === "number" && percentNote(asText(answers[q.id])) && (
+							<p className="error" role="alert">
+								{percentNote(asText(answers[q.id]))}
+							</p>
+						)}
+						{!required && (
+							<p>
+								<button type="button" className="skip" onClick={() => onChange(answers, step, toggleSkip(skipped, q, true))}>
+									{SKIP_LABEL}
+								</button>
+							</p>
+						)}
+					</>
 				)}
 			</fieldset>
 			<div className="row">
-				<button type="button" onClick={() => (step === 0 ? onExit() : onChange(answers, step - 1))}>
+				<button type="button" onClick={() => (prevAt === undefined ? onExit() : onChange(answers, prevAt, skipped))}>
 					Back
 				</button>
 				<button className="primary" type="submit" disabled={!ok}>

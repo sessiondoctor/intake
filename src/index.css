@@ -91,6 +91,23 @@ p {
 	color: var(--muted);
 }
 
+.gap-banner {
+	background: color-mix(in srgb, var(--accent) 12%, var(--card));
+	border-left: 4px solid var(--accent);
+	color: var(--ink);
+	padding: 12px;
+	margin-bottom: 12px;
+	overflow-wrap: anywhere;
+}
+
+.gap-banner p {
+	margin: 0;
+}
+
+.gap-banner p + p {
+	margin-top: 6px;
+}
+
 .notice {
 	background: color-mix(in srgb, var(--accent) 12%, var(--card));
 	border-left: 4px solid var(--accent);
@@ -139,6 +156,19 @@ button:disabled {
 button[aria-pressed="true"] {
 	background: var(--ink);
 	color: var(--bg);
+}
+
+/* Links use theme tokens; the browser blue and purple are unreadable on the dark card (1.66:1, 1.42:1). */
+a,
+a:visited {
+	color: var(--accent);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+a:hover {
+	color: var(--ink);
+	text-decoration-thickness: 2px;
 }
 
 :focus-visible {
@@ -220,6 +250,28 @@ label {
 .bar {
 	height: 100%;
 	background: var(--accent);
+}
+
+.skipped {
+	border: 2px dashed var(--line);
+	border-radius: 8px;
+	padding: 12px;
+	color: var(--muted);
+}
+
+.skipped p {
+	margin: 0 0 8px;
+}
+
+.skipped-list .small {
+	display: block;
+}
+
+button.skip {
+	min-height: 48px;
+	border-color: var(--muted);
+	color: var(--muted);
+	font-weight: 400;
 }
 
 .rules {

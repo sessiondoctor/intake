@@ -2,12 +2,14 @@ import { profileBuilder, text } from "../logic/profile";
 import { fixed, ownRule, parsePercent, reviewRule, scenarioRules, withPct } from "../logic/rules";
 import type { Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { ESCALATION_QUESTIONS, VOICE_EXAMPLES, beforeId, escalationRules, voiceQuestions, voiceRules } from "./gapcontent";
+import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
 const SHOW_ME = { value: "approve", label: "Ask me first" };
 const AUTO = { value: "auto", label: "Go ahead without asking" };
 
-const QUESTIONS: readonly Question[] = [
+const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your business?" },
 	{
 		id: "kind",
@@ -72,6 +74,7 @@ const QUESTIONS: readonly Question[] = [
 		id: "price_pct",
 		kind: "number",
 		section: "weekly",
+		showIf: { question: "weekly_tasks", includes: "prices" },
 		prompt: "When you change a price, what is the biggest change (in percent) you would be comfortable with without double-checking?",
 		hint: "A number from 1 to 100. If unsure, we will use 10.",
 	},
@@ -183,6 +186,8 @@ const QUESTIONS: readonly Question[] = [
 	},
 ];
 
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [...voiceQuestions(VOICE_EXAMPLES.restaurant)]), ESCALATION_QUESTIONS);
+
 const SCENARIO_RULES = [
 	["holiday_hours", "Holiday opening hours need your approval before they are published."],
 	["refund_request", "Refunds need your approval before they are promised to a customer."],
@@ -200,6 +205,9 @@ const compileRules = (a: Answers): Rule[] => {
 		...(a.never_promise === "no" ? [fixed("never_promise", "Health claims and delivery time promises are never published without your approval.")] : []),
 		...(weekly.includes("reviews") ? reviewRule(a.never_review_reply) : []),
 		...scenarioRules(a, SCENARIO_RULES),
+		...sharedRules(a),
+		...escalationRules(a),
+		...voiceRules(a),
 		...ownRule(a),
 	];
 };

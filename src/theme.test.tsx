@@ -127,6 +127,33 @@ describe("brand tokens", () => {
 	});
 });
 
+describe("links", () => {
+	const css = read("src", "index.css").replace(/\/\*[\s\S]*?\*\//g, "");
+	const rule = (selector: string): string => css.slice(css.indexOf(selector + " {"), css.indexOf("}", css.indexOf(selector + " {")));
+
+	test("links and visited links use the accent token, not the browser blue or purple", () => {
+		expect(css).toContain("a,\na:visited {");
+		expect(rule("a:visited")).toContain("color: var(--accent);");
+		expect(rule("a:visited")).toContain("text-decoration: underline;");
+	});
+
+	test("hover keeps the underline and uses a theme token", () => {
+		expect(rule("a:hover")).toContain("color: var(--ink);");
+	});
+
+	test("accent on card and accent-ink on accent are at least 4.5:1 in both schemes", () => {
+		const lum = (h: string): number => {
+			const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+			return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+		};
+		const ratio = (a: string, b: string): number => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+		expect(ratio("#B93A08", "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+		expect(ratio("#FF9A5C", "#1E242E")).toBeGreaterThanOrEqual(4.5);
+		expect(ratio("#FF9A5C", "#14181F")).toBeGreaterThanOrEqual(4.5);
+		expect(ratio("#B93A08", "#FFFBF2")).toBeGreaterThanOrEqual(4.5);
+	});
+});
+
 describe("index.css colours", () => {
 	// Only a colour inside var() or one of these is allowed; the focus ring blue has no brand token.
 	const allowed = ["#1c64f2"];

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { restaurant } from "../packs/restaurant";
-import { TEMPLATES, adjustErrors, adjustRule, checkParam, countStatuses, fixed, percentNote, setParam, setStatus, withParams, withPct } from "./rules";
+import { TEMPLATES, adjustErrors, adjustRule, checkParam, countStatuses, fixed, percentNote, setParam, setStatus, withParams, withPct, withoutRules } from "./rules";
 
 const { compileRules } = restaurant;
 
@@ -172,5 +172,20 @@ describe("loud parameter checks (adjust and typed numbers)", () => {
 	test("percentNote says nothing for blank or good numbers and names the value used otherwise", () => {
 		for (const quiet of ["", "  ", "10", "100", "1"]) expect([quiet, percentNote(quiet)]).toEqual([quiet, null]);
 		for (const bad of ["abc", "0", "101", "-3", "1e999"]) expect([bad, percentNote(bad)]).toEqual([bad, "That is not a number from 1 to 100. If you continue we will use 10."]);
+	});
+});
+
+describe("withoutRules", () => {
+	test("removes the named rules, keeps the rest in order, and changes nothing else", () => {
+		const rules = compileRules({ price_pct: "15" });
+		const out = withoutRules(rules, ["price_change", "nothing_here"]);
+		expect(out.map((r) => r.id)).toEqual(rules.map((r) => r.id).filter((id) => id !== "price_change"));
+		expect(out[0]).toBe(rules.find((r) => r.id !== "price_change"));
+		expect(rules.length).toBe(out.length + 1);
+	});
+
+	test("no ids removes nothing", () => {
+		const rules = compileRules({});
+		expect(withoutRules(rules, [])).toEqual(rules);
 	});
 });

@@ -78,3 +78,47 @@ Control plane handoff (SessionDoctor):
 - Retry: `bun run onboard-pending -- --data data` counts pending rows (dry run, ids only). Add `--apply` to send them. `--api-url` and `--key-file` override the env.
 - Tests start the real control plane (test-support/api.ts). Set SESSIONDOCTOR_API_DIR to the folder of the control plane checkout.
 - Consent: the stored wording covers contact about the waitlist. It does not yet say an account is created and a sign-in link emailed. The wording and CONSENT_VERSION are the owner's decision before the handoff is switched on.
+
+Skip and conditional questions (branch feature/skip-and-conditional):
+- Logic: src/logic/visibility.ts (showIf, skip state, navigation, progress), src/logic/saved.ts (storage shape, old shape loads), src/packs/compile.ts (compileFor, profileFor, skippedFor used by the page), src/packs/rulemap.ts (rule ids each question feeds).
+- To gate another question: add showIf to it in its pack and add it to GATES in src/packs/conditions.test.ts. To add a question that feeds a rule: add it to src/packs/rulemap.ts; src/packs/rulemap.test.ts fails until you do.
+- Control plane: an omitted rule is simply not sent; sessiondoctor-api mapRules only maps the rules it receives, so nothing is re-added.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+
+
+Doctor gap review, interview side (branch feature/doctor-gaps):
+- Link shape from the doctor: /interview/?pack=<id>&gaps=<id,id>. Ten gap ids, listed in src/packs/gapmap.ts (GAP_IDS, GAP_LABELS, GAPS_OF).
+- src/logic/gaps.ts: parseGaps (pure; unknown ids, repeats and junk dropped, ten at most), orderForGaps (gap questions first, nothing removed or changed), missingGaps and missingLine (plain line when a pack has no question for a gap), step translation helpers, packHref, GAP_BANNER (owner-approved copy, exact).
+- src/components/GapBanner.tsx: banner above the questions, rendered by App.tsx. Not dismissible: one short line, theme colours (var(--ink), var(--card), var(--accent)), wraps on small screens.
+- Nothing stored or sent: the gaps are read from the address once, kept in memory, and used only to order questions and to build the pack picker links. Saved progress stays {answers, step, skipped}; the step is saved in the pack's own order (translated back from the shown order), so a reload without the link resumes at the same question. src/logic/gaps.test.ts fails if any other source file mentions gaps.
+- No pack param (and no VITE_PACK): the gaps are not applied; the pack picker links on the landing page carry the known gap ids (?pack=x&gaps=...), so they apply after the pick.
+- To cover a gap with another question: add its id to GAPS_OF for that pack. Conditional questions (showIf) are left out on purpose; src/packs/gapmap.test.ts checks the table against the real packs.
+- Gaps with no question yet: rule_changes (every pack), undo (every pack), records (all but software), handoff (all but software), escalation, voice_brand, legal_text in several packs; see the table in the merge notes.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+
+Shared interview questions (branch feature/shared-questions):
+- One block, src/packs/shared.ts: SHARED_QUESTIONS (undo, rule_changes, rule_changes_name, records, handoff, handoff_contact; section "control", heading "How you stay in control"), withShared (places the block before the first scenario of a pack), sharedRules (the one compile function every pack calls), detail (owner text: markup characters and quotes removed, whitespace flattened, 200 characters).
+- Each pack renames its own array to OWN_QUESTIONS, sets QUESTIONS = withShared(OWN_QUESTIONS) and calls ...sharedRules(a) in compileRules. A pack never rewords the block.
+- Rule ids: undo_first, rules_locked, keep_record, handoff_plan. All are humanRule (carry the not enforced note). The control plane needs no change: an id with no builder becomes a human rule with its text.
+- src/packs/rulemap.ts and src/packs/gapmap.ts add the shared rows to every pack (SHARED_RULES_OF, SHARED_GAPS_OF). The two detail questions feed no rule: skipping one drops the detail, not the rule.
+- To add a gap area: add the question to SHARED_QUESTIONS, a rule to sharedRules, a row in both shared tables.
+- src/packs/gapstep.test.ts: every doctor gap id needs a mapped question in every pack, unless the one EXCEPTIONS table lists that pack with a reason. A stale exception also fails.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+
+Dark-mode pack links (branch fix/dark-pack-links):
+- Cause: src/index.css had no rule for a, so the pack picker links on the landing page used browser default blue (#0000EE) and visited purple (#551A8B): 1.66:1 and 1.42:1 on the dark card (#1E242E).
+- Fix: a, a:visited use var(--accent) underlined; a:hover uses var(--ink) with a thicker underline. Accent on card is 5.72:1 light, 7.45:1 dark. Test in src/theme.test.tsx (links). Not run in a browser.
+
+Gap content pass (branch feature/gap-content-pass):
+- One file, src/packs/gapcontent.ts: five question definitions with their pure rule functions. escalation (unsure, unsure_name, rule unsure_ask), voice (voice, voice_avoid, rule voice_style), claims (terms, rule terms_wording, per-pack TERMS topic), customer data (never_user_data, rule user_data), site spending (site_spend, site_spend_amount, rule site_spend). All are human rules, skippable, never conditional. Owner text goes through detail() and is quoted with a data sentence.
+- Placement: beforeId and afterId (pure) put voice and terms before never_text, user data after never_customer_message (software), site spending after price_pct (site). Escalation joins the control block after handoff: withShared(own, ESCALATION_QUESTIONS).
+- Packs: escalation in restaurant, contractor, agency, shop, property, appointments; voice in restaurant, contractor, shop, bookkeeping, property, appointments; terms in software, agency, shop, bookkeeping, appointments; user data in software; site spending in site.
+- Tables: src/packs/rulemap.ts (CONTENT_RULES_OF, CONTENT_PACKS, DETAILS_OF) and src/packs/gapmap.ts (CONTENT_GAPS). voice_avoid shapes voice_style without owning it (skipping the words keeps the tone rule).
+- src/packs/gapstep.test.ts: the exceptions table is empty. A new gap id fails the test until every pack has a question.
+- To add a pack to a question: add the pack to its row in rulemap.ts and gapmap.ts, and place the question in the pack file; src/packs/gapcontent.test.tsx PLACEMENT fails until the tests agree.
+- src/packs/wording.test.ts pins the claims question (terms) as approved wording its two guards would flag.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+
+## Claims question reworded
+
+The claims question no longer asks "without checking": the prompt is "Before your agent publishes or sends TOPIC, what should it do?" with choices ask me first, reuse approved wording, go ahead without asking. One rule sentence template for all packs. The wording guard exemption is gone, so a backwards yes or no now fails the test.

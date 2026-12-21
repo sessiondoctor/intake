@@ -39,9 +39,9 @@ describe("software questions", () => {
 		for (const id of REQUIRED_IDS) expect(ids).toContain(id);
 	});
 
-	test("four scenarios and eight never questions", () => {
+	test("four scenarios and ten never questions", () => {
 		expect(questions.filter((q) => q.kind === "scenario").length).toBe(4);
-		expect(questions.filter((q) => q.section === "never").length).toBe(8);
+		expect(questions.filter((q) => q.section === "never").length).toBe(10);
 	});
 
 	test("project kind and answers to options", () => {

@@ -2,6 +2,8 @@ import { profileBuilder, text } from "../logic/profile";
 import { TEMPLATES, fixed, ownRule, parseParam, reviewRule, scenarioRules, withParams } from "../logic/rules";
 import type { ParamSpec, Rule } from "../logic/rules";
 import type { Answers, Question } from "../logic/types";
+import { TERMS, VOICE_EXAMPLES, beforeId, termsQuestion, termsRules, voiceQuestions, voiceRules } from "./gapcontent";
+import { sharedRules, withShared } from "./shared";
 import type { Pack } from "./types";
 
 const SHOW_ME = { value: "approve", label: "Ask me first" };
@@ -18,7 +20,7 @@ const JOURNAL_AMOUNT = amount(1000);
 TEMPLATES.payment_amount = { params: { amount: PAYMENT_AMOUNT }, render: (p) => `Payments or transfers of money above ${p.amount} for a client need your approval before they are made.` };
 TEMPLATES.journal_amount = { params: { amount: JOURNAL_AMOUNT }, render: (p) => `Journal entries and adjustments above ${p.amount} need your approval before they are posted.` };
 
-const QUESTIONS: readonly Question[] = [
+const OWN_QUESTIONS: readonly Question[] = [
 	{ id: "business_name", kind: "text", section: "basics", prompt: "What is the name of your firm?" },
 	{
 		id: "practice_type",
@@ -173,6 +175,8 @@ const QUESTIONS: readonly Question[] = [
 	{ id: "client_question", kind: "scenario", section: "scenarios", prompt: "A client asks a question about their numbers. What should happen?", options: [SHOW_ME, AUTO] },
 ];
 
+const QUESTIONS = withShared(beforeId(OWN_QUESTIONS, "never_text", [...voiceQuestions(VOICE_EXAMPLES.bookkeeping), termsQuestion(TERMS.bookkeeping)]));
+
 const SCENARIO_RULES = [
 	["deadline_extension", "Requests for a deadline extension need your approval before they are sent."],
 	["missing_documents", "Reminders to clients about missing documents need your approval before they are sent."],
@@ -193,6 +197,9 @@ const compileRules = (a: Answers): Rule[] => [
 	...(a.never_access === "ok" ? [] : [fixed("account_access", "Access to a client's accounts or bank logins is never given without your approval.")]),
 	...reviewRule(a.never_review_reply),
 	...scenarioRules(a, SCENARIO_RULES),
+	...sharedRules(a),
+	...voiceRules(a),
+	...termsRules(a, TERMS.bookkeeping),
 	...ownRule(a),
 ];
 
