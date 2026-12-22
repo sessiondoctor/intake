@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { auditSite } from "./index";
 import { COPY, NOT_CHECKED } from "./copy";
 import { AI_CRAWLERS, crawlerFinding, ardFinding, llmsFinding, mcpFinding, pointerFinding, robotsFinding, sitemapFinding, stanceOf, view } from "./files";
-import { clip, finding } from "./finding";
-import { contactFinding, findAddress, findHours, headingFinding, pageView, readJsonLd, usableForm } from "./page";
+import { clip, finding, notApplicable } from "./finding";
+import { contactFinding, factFindings, findAddress, findHours, headingFinding, pageView, readJsonLd, siteKind, UNCLEAR, usableForm } from "./page";
 import type { AuditFiles, AuditInput, AuditReport, FetchedFile, FetchedPage } from "./types";
 import { parsePage } from "../scan/parse";
 
@@ -314,6 +314,74 @@ describe("page checks", () => {
 	});
 });
 
+describe("kind of site", () => {
+	const run = (name: string) => auditSite(input(page(fixture(name))));
+	const ld = (types: string[]) => readJsonLd([JSON.stringify(types.map((t) => ({ "@type": t })))]);
+	const NOT_EXPECTED = ["fact-hours", "fact-phone", "fact-address"];
+	test("a software site is not failed for hours, phone and address", () => {
+		const r = run("software.html");
+		for (const id of NOT_EXPECTED) {
+			expect([id, by(r, id).status]).toEqual([id, "not-applicable"]);
+			expect(by(r, id).text).toContain("software site");
+			expect(by(r, id).evidence).toBe("site kind: software (SoftwareApplication in structured data)");
+		}
+		expect(by(r, "business-type").status).toBe("pass");
+		expect(by(r, "fact-email").status).toBe("pass");
+		expect(by(r, "fact-name").status).toBe("pass");
+	});
+	test("a software site keeps failing what it should still carry", () => {
+		const r = auditSite(input(page(fixture("software.html").replace("mailto:hello@notebooklab.example", "x").replace("hello@notebooklab.example", "write to us"))));
+		expect(by(r, "fact-email").status).toBe("fail");
+	});
+	test("a software site that does show a phone number still passes with evidence", () => {
+		const html = fixture("software.html").replace("Start free", "Call (555) 010-9999. Start free");
+		const r = auditSite(input(page(html)));
+		expect(by(r, "fact-phone").status).toBe("pass");
+		expect(by(r, "fact-phone").evidence).toContain("555");
+		expect(by(r, "fact-hours").status).toBe("not-applicable");
+	});
+	test("a local shop and a restaurant still fail the facts they lack", () => {
+		for (const name of ["shop.html", "restaurant.html"]) {
+			const r = run(name);
+			for (const id of NOT_EXPECTED) expect([name, id, by(r, id).status]).toEqual([name, id, "fail"]);
+		}
+		expect(by(run("shop.html"), "business-type").status).toBe("pass");
+		expect(by(run("restaurant.html"), "business-type").evidence).toContain("Restaurant");
+	});
+	test("a consultant with a phone number passes the phone and is not called a software site", () => {
+		const r = run("consultant.html");
+		expect(by(r, "fact-phone").status).toBe("pass");
+		expect(by(r, "fact-hours").status).toBe("fail");
+		expect(by(r, "fact-address").status).toBe("fail");
+	});
+	test("an unclear kind is never reported as not applicable", () => {
+		for (const name of ["bare.html", "shop.html", "restaurant.html", "consultant.html", "good.html", "shell.html"]) {
+			const r = run(name);
+			expect([name, r.findings.filter((f) => f.status === "not-applicable").length]).toEqual([name, 0]);
+		}
+	});
+	test("kind is read from structured data only", () => {
+		expect(siteKind(ld(["SoftwareApplication"]))).toEqual({ kind: "software", seen: "SoftwareApplication" });
+		expect(siteKind(ld(["WebApplication", "Organization", "WebSite"])).kind).toBe("software");
+		expect(siteKind(ld(["mobileapplication", "SoftwareSourceCode"]))).toEqual({ kind: "software", seen: "mobileapplication, SoftwareSourceCode" });
+		expect(siteKind(ld(["SoftwareApplication", "LocalBusiness"]))).toEqual(UNCLEAR);
+		expect(siteKind(ld(["Organization"]))).toEqual(UNCLEAR);
+		expect(siteKind(ld([]))).toEqual(UNCLEAR);
+		const text = parsePage("<h1>Our app</h1><p>" + "A software product for teams. ".repeat(20) + "</p>", "https://x.example/");
+		expect(factFindings(text).filter((f) => f.status === "not-applicable")).toEqual([]);
+	});
+	test("a software shell page stays could-not-check", () => {
+		const html = '<script type="application/ld+json">{"@type":"SoftwareApplication"}</script><script src="/a.js"></script><div id="root"></div>';
+		const r = auditSite(input(page(html)));
+		for (const id of NOT_EXPECTED) expect([id, by(r, id).status]).toEqual([id, "could-not-check"]);
+	});
+	test("only ids with a sentence can be not applicable", () => {
+		expect(notApplicable("fact-hours", "why").status).toBe("not-applicable");
+		expect(() => notApplicable("sitemap", "why")).toThrow("not-applicable has no sentence");
+		expect(Object.entries(COPY).filter(([, c]) => "not-applicable" in c).map(([id]) => id)).toEqual(NOT_EXPECTED);
+	});
+});
+
 describe("edge cases", () => {
 	test("huge input finishes quickly and stays bounded", () => {
 		const big = "<p>Open Monday 9am " + "x".repeat(5_000) + "</p>";
@@ -353,7 +421,7 @@ describe("edge cases", () => {
 });
 
 describe("owner wording", () => {
-	const sentences = Object.values(COPY).flatMap((c) => [c.pass, "fail" in c ? c.fail : c.optional, c["could-not-check"]]).concat(NOT_CHECKED);
+	const sentences = Object.values(COPY).flatMap((c) => [c.pass, "fail" in c ? c.fail : c.optional, c["could-not-check"], ...("not-applicable" in c ? [c["not-applicable"]] : [])]).concat(NOT_CHECKED);
 	test("no contractions, no apostrophes, no questions", () => {
 		for (const s of sentences) {
 			expect([s, /['\u2019?]/.test(s)]).toEqual([s, false]);

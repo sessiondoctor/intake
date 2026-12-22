@@ -22,4 +22,10 @@ export const pass = (id: FindingId, evidence: string): Finding => finding(id, "p
 export const fail = (id: FindingId, evidence: string): Finding => finding(id, "fail", evidence);
 export const unknown = (id: FindingId, evidence: string): Finding => finding(id, "could-not-check", evidence);
 
+// Only ids with a sentence for it may be not applicable; the others are refused so a bug cannot hide a failure.
+export const notApplicable = (id: FindingId, evidence: string): Finding => {
+	if (!("not-applicable" in COPY[id])) throw new Error(`not-applicable has no sentence: ${id}`);
+	return finding(id, "not-applicable", evidence);
+};
+
 export const verdict = (id: FindingId, ok: boolean, evidence: string): Finding => (ok ? pass(id, evidence) : fail(id, evidence));

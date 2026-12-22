@@ -1,6 +1,6 @@
 import type { Group, Status } from "./types";
 
-type Words = Record<Exclude<Status, "fail" | "optional">, string> & ({ fail: string } | { optional: string });
+type Words = Record<Exclude<Status, "fail" | "optional" | "not-applicable">, string> & ({ fail: string } | { optional: string }) & { "not-applicable"?: string };
 
 // Sentences for the owner. Plain words, statements only, no claim about ranking, safety or rules.
 export const COPY = {
@@ -87,12 +87,14 @@ export const COPY = {
 		pass: "Opening hours are written as text on the home page.",
 		fail: "No opening hours were found as text on the home page. Hours inside a picture cannot be read by a program.",
 		"could-not-check": "The opening hours could not be checked.",
+		"not-applicable": "This looks like a software site, so a list of opening hours is not expected here and is not counted as a failure.",
 	},
 	"fact-phone": {
 		group: "read",
 		pass: "A phone number is written as text on the home page.",
 		fail: "No phone number was found as text on the home page. A number inside a picture cannot be read by a program.",
 		"could-not-check": "The phone number could not be checked.",
+		"not-applicable": "This looks like a software site, so a phone number is not expected here and is not counted as a failure.",
 	},
 	"fact-email": {
 		group: "read",
@@ -105,6 +107,7 @@ export const COPY = {
 		pass: "A street address is written as text on the home page.",
 		fail: "No street address was found as text on the home page. An address inside a picture cannot be read by a program.",
 		"could-not-check": "The street address could not be checked.",
+		"not-applicable": "This looks like a software site, so a street address is not expected here and is not counted as a failure.",
 	},
 	headings: {
 		group: "read",

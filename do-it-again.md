@@ -122,3 +122,9 @@ Gap content pass (branch feature/gap-content-pass):
 ## Claims question reworded
 
 The claims question no longer asks "without checking": the prompt is "Before your agent publishes or sends TOPIC, what should it do?" with choices ask me first, reuse approved wording, go ahead without asking. One rule sentence template for all packs. The wording guard exemption is gone, so a backwards yes or no now fails the test.
+
+## Shaman: merge main and business type (branch site-shaman)
+- Merge: git merge main in the worktree (clean). Suite: SESSIONDOCTOR_API_DIR=D:/projects/sessiondoctor-api bun test gives 781 pass, 14 known failures (Postgres or control plane) before the fix, 790 pass after.
+- Business type: Status gains not-applicable (src/audit/types.ts). siteKind in src/audit/page.ts reads structured data only: a software type (SoftwareApplication, WebApplication, MobileApplication, SoftwareSourceCode) and no business place type other than Organization gives software; everything else stays unclear. For software, fact-hours, fact-phone and fact-address that are MISSING report not-applicable with a plain sentence (COPY, src/audit/copy.ts); a fact that is present still passes with evidence. Shell pages stay could-not-check. notApplicable in src/audit/finding.ts refuses ids with no sentence.
+- Fixtures: src/audit/fixtures/software.html, shop.html, restaurant.html, consultant.html. Tests: describe "kind of site" in src/audit/index.test.ts. bun test src/audit --coverage keeps 100 percent on the src/audit files.
+- bun run lint has 12 errors that exist without this change (src/shaman/fetch.test.ts and others); none in src/audit.

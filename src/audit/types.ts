@@ -22,7 +22,8 @@ export type AuditInput = {
 export type Group = "found" | "read" | "acted-on";
 
 // optional: a missing extra that a small business does not need, shown without alarm.
-export type Status = "pass" | "fail" | "optional" | "could-not-check";
+// not-applicable: the kind of site is known from its structured data and the fact is not expected of that kind.
+export type Status = "pass" | "fail" | "optional" | "could-not-check" | "not-applicable";
 
 export type Finding = { id: string; group: Group; status: Status; text: string; evidence: string };
 

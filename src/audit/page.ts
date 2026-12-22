@@ -1,6 +1,6 @@
 import { parsePage } from "../scan/parse";
 import type { PageFacts } from "../scan/parse";
-import { clip, fail, pass, unknown, verdict } from "./finding";
+import { clip, fail, notApplicable, pass, unknown, verdict } from "./finding";
 import type { FindingId } from "./copy";
 import type { FetchedPage, Finding } from "./types";
 
@@ -72,6 +72,26 @@ export const structuredFinding = (ld: JsonLdRead): Finding => {
 	return verdict("structured-data", ld.types.length > 0, ld.types.length > 0 ? `types: ${ld.types.join(", ")}${bad}` : `no types read${bad}`);
 };
 
+// ---- kind of site, read from structured data only. Anything else stays unclear: never guess upward.
+
+const SOFTWARE = new Set(["softwareapplication", "webapplication", "mobileapplication", "softwaresourcecode"]);
+const NOT_A_PLACE = "organization";
+
+export type SiteKind = { kind: "software" | "unclear"; seen: string };
+
+export const UNCLEAR: SiteKind = { kind: "unclear", seen: "" };
+
+// Software only when a software type is named and no type names a shop, office or other business place.
+export const siteKind = (ld: JsonLdRead): SiteKind => {
+	const lower = (t: string): string => t.toLowerCase();
+	const software = ld.types.filter((t) => SOFTWARE.has(lower(t)));
+	const places = ld.types.filter((t) => lower(t) !== NOT_A_PLACE && BUSINESS.has(lower(t)));
+	return software.length > 0 && places.length === 0 ? { kind: "software", seen: software.join(", ") } : UNCLEAR;
+};
+
+// Facts a software site is not expected to carry. A fact that is present still passes with its evidence.
+const NOT_EXPECTED_OF_SOFTWARE: FindingId[] = ["fact-hours", "fact-phone", "fact-address"];
+
 export const businessFinding = (ld: JsonLdRead): Finding => {
 	const match = ld.types.filter((t) => BUSINESS.has(t.toLowerCase()));
 	return verdict("business-type", match.length > 0, match.length > 0 ? `business types: ${match.join(", ")}` : `types found: ${ld.types.length > 0 ? ld.types.join(", ") : "none"}`);
@@ -107,14 +127,17 @@ export const findService = (facts: PageFacts): string => facts.headings.find((h)
 
 const shown = (text: string): string => `"${clip(text, 80)}"`;
 
-export const factFindings = (facts: PageFacts): Finding[] => {
+export const factFindings = (facts: PageFacts, kind: SiteKind = UNCLEAR): Finding[] => {
 	const name = facts.title !== "" ? facts.title : (facts.headings[0] ?? "");
 	const phone = facts.phones[0] ?? "";
 	const email = facts.emails[0] ?? "";
 	const hours = findHours(facts.text);
 	const address = findAddress(facts.text);
 	const service = findService(facts);
-	const row = (id: FindingId, found: string, missing: string): Finding => verdict(id, found !== "", found !== "" ? `found ${shown(found)}` : missing);
+	const row = (id: FindingId, found: string, missing: string): Finding => {
+		if (found === "" && kind.kind === "software" && NOT_EXPECTED_OF_SOFTWARE.includes(id)) return notApplicable(id, `site kind: software (${kind.seen} in structured data)`);
+		return verdict(id, found !== "", found !== "" ? `found ${shown(found)}` : missing);
+	};
 	if (isShell(facts)) return (["fact-name", "fact-services", "fact-hours", "fact-phone", "fact-email", "fact-address"] as FindingId[]).map((id) => unknown(id, "the page text is empty until scripts run"));
 	return [
 		row("fact-name", name, "no page title or heading text"),
@@ -175,5 +198,5 @@ export const pageFindings = (v: PageView): Finding[] => {
 	if (v.kind === "unreadable") return unreadableFindings(v.reason);
 	const { facts, page } = v;
 	const ld = readJsonLd(facts.jsonLd);
-	return [canonicalFinding(facts), openGraphFinding(facts), structuredFinding(ld), businessFinding(ld), ...factFindings(facts), headingFinding(facts), textFinding(facts), altFinding(facts), contactFinding(facts, page.body)];
+	return [canonicalFinding(facts), openGraphFinding(facts), structuredFinding(ld), businessFinding(ld), ...factFindings(facts, siteKind(ld)), headingFinding(facts), textFinding(facts), altFinding(facts), contactFinding(facts, page.body)];
 };
