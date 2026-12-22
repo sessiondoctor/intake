@@ -130,3 +130,12 @@ Business picker and workspace wording (branch feature/business-picker):
 - Exit screen: WORKSPACE_EXPLAINER paragraph under "Create your workspace (optional)". Consent text and version untouched.
 - Tests changed: render.test.tsx and gapbanner.test.tsx (landing pack list gone), gaps.test.ts (allowed files list gains Picker.tsx, picker.ts). New: src/components/picker.test.tsx.
 - Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+## Printable rulebook (branch feature/printable-rulebook)
+
+- Button "Print or save as PDF" on the rules review screen and on the Exit screen (after the Markdown download). It calls window.print(); no library, no request, no event.
+- src/logic/rulebook.ts: pure groups (confirmed, adjusted, not reviewed yet; discarded left out), formatDate (browser clock), cleanPreparedFor, the exact closing and footer text.
+- src/components/Rulebook.tsx: Rulebook (pure view, hidden on screen) and PrintControl (button, optional Prepared for field in component state only: never stored, sent, saved or in the handoff).
+- src/index.css: .rulebook is display none on screen; @media print hides everything else in the page and the card, forces black on white (so dark mode prints light), 11.5pt, break-inside avoid on rules and the closing box.
+- src/theme.test.tsx: #fff and #000 allowed, and only inside the print block.
+- Spec: sessiondoctor-website docs/superpowers/specs/2026-12-22-printable-rulebook-design.md.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser: check Chrome print preview (margins, page breaks, rule near a page edge, dark mode).

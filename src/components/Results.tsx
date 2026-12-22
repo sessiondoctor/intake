@@ -4,6 +4,7 @@ import type { Profile } from "../logic/profile";
 import { TEMPLATES, adjustRule, countStatuses, setStatus } from "../logic/rules";
 import type { Rule, RuleStatus } from "../logic/rules";
 import type { SkippedItem } from "../packs/compile";
+import { PrintControl } from "./Rulebook";
 
 type Props = {
 	profile: Profile;
@@ -143,6 +144,7 @@ export const Results = ({ profile, rules, onRules, track, onBack, onNext, checkl
 					</ul>
 				</>
 			)}
+			<PrintControl profile={profile} rules={rules} />
 			<div className="row">
 				<button type="button" onClick={onBack}>
 					Back to questions

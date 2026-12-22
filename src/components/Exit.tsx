@@ -8,6 +8,7 @@ import type { EventType } from "../logic/events";
 import type { Profile } from "../logic/profile";
 import type { Rule } from "../logic/rules";
 import type { Pack } from "../packs/types";
+import { PrintControl } from "./Rulebook";
 
 type Props = { pack: Pack; profile: Profile; rules: Rule[]; session: string; track: (t: EventType) => void; onBack: () => void; extras?: Extras; onNextCustomer?: () => void };
 
@@ -86,6 +87,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 				Download profile and rules
 			</button>
 			<p className="small">The file is saved in this device's Downloads folder. It stays there after Next customer. Delete it from Downloads if the device is shared.</p>
+			<PrintControl profile={profile} rules={rules} />
 			<h2>Create your workspace (optional)</h2>
 			<p>{WORKSPACE_EXPLAINER}</p>
 			<form onSubmit={submit} noValidate>

@@ -370,3 +370,129 @@ button.skip {
 	border-width: 1px;
 	border-radius: 999px;
 }
+
+.print-control {
+	margin-top: 16px;
+}
+
+.rulebook {
+	display: none;
+}
+
+@media print {
+	@page {
+		margin: 18mm;
+	}
+
+	html,
+	body {
+		background: #fff !important;
+		color: #000 !important;
+		font: 11.5pt/1.4 Georgia, "Times New Roman", serif;
+	}
+
+	/* Everything except the rulebook: banners, theme switch, buttons, forms, navigation, the other parts of the card. */
+	.page > :not(.card),
+	.card > :not(.rulebook),
+	.gap-banner,
+	.theme-switch,
+	nav,
+	form,
+	button,
+	.button,
+	.no-print {
+		display: none !important;
+	}
+
+	.page {
+		max-width: none;
+		padding: 0;
+	}
+
+	.card {
+		background: #fff;
+		border: 0;
+		border-radius: 0;
+		padding: 0;
+	}
+
+	.rulebook {
+		display: block;
+		color: #000;
+		background: #fff;
+	}
+
+	.rulebook h1 {
+		font-size: 20pt;
+		margin: 0 0 6pt;
+	}
+
+	.rulebook h2 {
+		font-size: 14pt;
+		margin: 14pt 0 6pt;
+		break-after: avoid;
+		page-break-after: avoid;
+	}
+
+	.rulebook h3 {
+		font-size: 12pt;
+		margin: 10pt 0 4pt;
+		break-after: avoid;
+		page-break-after: avoid;
+	}
+
+	.rulebook p {
+		margin: 0 0 6pt;
+	}
+
+	.rulebook .rb-meta {
+		font-size: 12pt;
+	}
+
+	.rulebook .rb-rules {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.rulebook .rb-rule {
+		border: 1px solid #000;
+		padding: 6pt 8pt;
+		margin: 0 0 6pt;
+		break-inside: avoid;
+		page-break-inside: avoid;
+	}
+
+	.rulebook .rb-text {
+		font-weight: 700;
+		margin: 0 0 3pt;
+	}
+
+	.rulebook .rb-note {
+		font-size: 10.5pt;
+		margin: 0 0 2pt;
+	}
+
+	.rulebook .rb-closing {
+		border: 2px solid #000;
+		padding: 8pt 10pt;
+		margin: 14pt 0 8pt;
+		break-inside: avoid;
+		page-break-inside: avoid;
+	}
+
+	.rulebook .rb-footer {
+		font-size: 10.5pt;
+		margin: 0;
+	}
+
+	.rulebook a,
+	.rulebook a:visited {
+		color: #000;
+		text-decoration: underline;
+	}
+
+	.rulebook a[href]::after {
+		content: " (" attr(href) ")";
+	}
+}
