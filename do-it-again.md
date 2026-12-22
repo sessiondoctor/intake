@@ -122,3 +122,11 @@ Gap content pass (branch feature/gap-content-pass):
 ## Claims question reworded
 
 The claims question no longer asks "without checking": the prompt is "Before your agent publishes or sends TOPIC, what should it do?" with choices ask me first, reuse approved wording, go ahead without asking. One rule sentence template for all packs. The wording guard exemption is gone, so a backwards yes or no now fails the test.
+
+Business picker and workspace wording (branch feature/business-picker):
+- No valid ?pack=, no VITE_PACK default, no ?kiosk=1: the page shows src/components/Picker.tsx (heading, nine links, Not sure) instead of the restaurant landing page. Decision is the pure needsPicker/pickerFor in src/packs/picker.ts. selectPack is unchanged (still falls back to restaurant for kiosk and tests).
+- Labels and the Not sure note live in PICKER_CHOICES (src/packs/picker.ts); a test checks every pack id appears once. Each choice is a plain link built by packHref, so the doctor gap ids ride along in memory only.
+- The doctor banner shows on the picker when the link had gap ids. Landing lost its pack list; it shows "Not your kind of business? Choose again" only when chooseAgainHref returns a link (no kiosk, no build default).
+- Exit screen: WORKSPACE_EXPLAINER paragraph under "Create your workspace (optional)". Consent text and version untouched.
+- Tests changed: render.test.tsx and gapbanner.test.tsx (landing pack list gone), gaps.test.ts (allowed files list gains Picker.tsx, picker.ts). New: src/components/picker.test.tsx.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.

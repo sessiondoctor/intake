@@ -15,6 +15,9 @@ const CALL_URL: string | undefined = import.meta.env.VITE_CALL_URL || undefined;
 // Where a person writes to ask for deletion. Set VITE_CONTACT_EMAIL before bun run build; until then sending is switched off.
 const CONTACT_EMAIL: string | undefined = import.meta.env.VITE_CONTACT_EMAIL || undefined;
 
+// Owner-approved text above the workspace form. Not the consent text.
+export const WORKSPACE_EXPLAINER = "A workspace keeps these rules for you and lets your agent check with it before it acts. The agent sends what it plans to do, the workspace checks it against your rules, and you approve or decline on a web page. Today this is a rehearsal: nothing is carried out for you, and your agent still does the work. You do not need a workspace to use the downloaded rules.";
+
 export const download = (name: string, markdown: string): void => {
 	const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
 	const a = document.createElement("a");
@@ -84,6 +87,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 			</button>
 			<p className="small">The file is saved in this device's Downloads folder. It stays there after Next customer. Delete it from Downloads if the device is shared.</p>
 			<h2>Create your workspace (optional)</h2>
+			<p>{WORKSPACE_EXPLAINER}</p>
 			<form onSubmit={submit} noValidate>
 				<label>
 					Email address

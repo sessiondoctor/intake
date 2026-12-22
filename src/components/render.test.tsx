@@ -94,11 +94,10 @@ describe("long words wrap (stylesheet)", () => {
 });
 
 describe("landing", () => {
-	test("it lists every kind of business, links the others and marks the current one", () => {
+	test("it shows the chosen pack, with no pack list (the picker screen switches pack)", () => {
 		const html = renderToString(<Landing pack={PACKS.shop} onStart={() => undefined} hasSaved={false} />);
-		for (const p of Object.values(PACKS)) expect(html).toContain(p.title.replace(/'/g, "&#x27;"));
-		expect(html).toContain('href="?pack=software"');
-		expect(html).not.toContain('href="?pack=shop"');
+		expect(html).toContain(PACKS.shop.headline);
+		expect(html).not.toContain("?pack=");
 	});
 
 	test("Start over shows only when something is saved, as an in-page control", () => {

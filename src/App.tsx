@@ -4,6 +4,7 @@ import { Findings } from "./components/Findings";
 import { GapBanner } from "./components/GapBanner";
 import { Interview } from "./components/Interview";
 import { Landing } from "./components/Landing";
+import { Picker } from "./components/Picker";
 import { Results } from "./components/Results";
 import { Scan } from "./components/Scan";
 import { ThemeSwitch } from "./components/ThemeSwitch";
@@ -19,6 +20,7 @@ import { PRODUCT_NAME } from "./copy";
 import { IDLE_LIMIT_MS, keysToClear, kioskMode, resetAll, resetApplies, shouldReset } from "./kiosk";
 import { isPackId, selectPack, storeKey } from "./packs";
 import { compileFor, profileFor, skippedFor } from "./packs/compile";
+import { chooseAgainHref, pickerFor } from "./packs/picker";
 import { checklistFor, platformOf } from "./scan/checklist";
 import { buildFindings } from "./scan/findings";
 import type { SiteFinding } from "./scan/findings";
@@ -39,7 +41,7 @@ const loadScan = (key: string): ScanState | null => {
 	return null;
 };
 
-export const App = () => {
+const Flow = () => {
 	const pack = useMemo(() => selectPack(window.location.search, import.meta.env.VITE_PACK), []);
 	useEffect(() => {
 		document.title = `${pack.title} - ${PRODUCT_NAME}`;
@@ -170,7 +172,7 @@ export const App = () => {
 					</button>
 				</p>
 			)}
-			{stage === "landing" && <Landing pack={pack} gaps={linkGaps} onStart={start} hasSaved={Object.keys(answers).length > 0 || skipped.length > 0} onStartOver={startOver} />}
+			{stage === "landing" && <Landing pack={pack} chooseAgain={chooseAgainHref(window.location.search, import.meta.env.VITE_PACK, linkGaps)} onStart={start} hasSaved={Object.keys(answers).length > 0 || skipped.length > 0} onStartOver={startOver} />}
 			{stage === "scan" && <Scan onResult={onScanned} onSkip={() => setStage("interview")} onBack={toLanding} />}
 			{stage === "findings" && scanState && <Findings findings={scanState.findings} onChange={onFindings} onBack={() => setStage("scan")} onNext={() => setStage("interview")} />}
 			{stage === "interview" && gaps.length > 0 && <GapBanner missing={missing} />}
@@ -179,4 +181,22 @@ export const App = () => {
 			{stage === "exit" && <Exit pack={pack} profile={profile} rules={rules} session={session} track={track} onBack={() => setStage("results")} extras={extras} onNextCustomer={kiosk ? askReset : undefined} />}
 		</main>
 	);
+};
+
+// No pack chosen yet: a neutral screen. The doctor banner shows when the link carried gap ids; the ids stay in memory and ride on the choice links only.
+const PickerPage = () => {
+	const linkGaps = useMemo(() => parseGaps(window.location.search), []);
+	const [notSure, setNotSure] = useState(false);
+	return (
+		<main className="page">
+			<ThemeSwitch />
+			{linkGaps.length > 0 && <GapBanner missing={[]} />}
+			<Picker gaps={linkGaps} notSure={notSure} onNotSure={() => setNotSure(true)} />
+		</main>
+	);
+};
+
+export const App = () => {
+	const picker = useMemo(() => pickerFor(window.location.search, import.meta.env.VITE_PACK), []);
+	return picker ? <PickerPage /> : <Flow />;
 };

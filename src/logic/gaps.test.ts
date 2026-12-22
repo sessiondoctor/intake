@@ -124,7 +124,7 @@ describe("steps and storage", () => {
 	});
 
 	test("only the page reads the gaps: no saving, event, export, or handoff code mentions them", () => {
-		const allowed = new Set(["App.tsx", "gaps.ts", "gapmap.ts", "GapBanner.tsx", "Landing.tsx"]);
+		const allowed = new Set(["App.tsx", "gaps.ts", "gapmap.ts", "GapBanner.tsx", "Picker.tsx", "picker.ts"]);
 		const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 		const src = join(import.meta.dir, "..");
 		for (const f of walk(src).filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))) {
