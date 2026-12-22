@@ -54,6 +54,20 @@ describe("shared tablet wording", () => {
 	});
 });
 
+describe("talk to a person", () => {
+	test("a booking link wins, an email line is the fallback, and with neither nothing shows (never a set-up note)", async () => {
+		const { TalkToPerson } = await import("./Exit");
+		const link = renderToString(<TalkToPerson callUrl="https://cal.example/x" contactEmail="hello@example.com" />);
+		expect(link).toContain("Book a call");
+		expect(link).toContain('href="https://cal.example/x"');
+		const mail = renderToString(<TalkToPerson contactEmail="hello@example.com" />);
+		expect(mail).toContain("mailto:hello@example.com");
+		expect(mail).not.toContain("Book a call");
+		expect(renderToString(<TalkToPerson />)).toBe("");
+		for (const html of [link, mail]) expect(html).not.toContain("PLACEHOLDER");
+	});
+});
+
 describe("inline messages for bad numbers", () => {
 	test("Interview shows a message with the value that will be used when a percent answer is not valid, and none otherwise", async () => {
 		const { Interview } = await import("./Interview");

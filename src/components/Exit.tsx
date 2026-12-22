@@ -24,6 +24,31 @@ export const download = (name: string, markdown: string): void => {
 	URL.revokeObjectURL(url);
 };
 
+// Pure view: a booking link when one is set, else a plain email line, else nothing. A set-up note never reaches a visitor.
+export const TalkToPerson = ({ callUrl, contactEmail, onCall }: { callUrl?: string; contactEmail?: string; onCall?: () => void }) => {
+	if (callUrl) {
+		return (
+			<>
+				<h2>Talk to a person (optional)</h2>
+				<a className="button" href={callUrl} target="_blank" rel="noopener noreferrer" onClick={onCall}>
+					Book a call
+				</a>
+			</>
+		);
+	}
+	if (contactEmail) {
+		return (
+			<>
+				<h2>Talk to a person (optional)</h2>
+				<p>
+					Write to <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
+				</p>
+			</>
+		);
+	}
+	return null;
+};
+
 export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onNextCustomer }: Props) => {
 	const [email, setEmail] = useState("");
 	const [ownerName, setOwnerName] = useState("");
@@ -80,14 +105,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 					{message}
 				</p>
 			</form>
-			<h2>Talk to a person (optional)</h2>
-			{CALL_URL ? (
-				<a className="button" href={CALL_URL} target="_blank" rel="noopener noreferrer" onClick={() => track("call_clicked")}>
-					Book a call
-				</a>
-			) : (
-				<p className="placeholder">Book-a-call link: PLACEHOLDER, not set yet (set VITE_CALL_URL).</p>
-			)}
+			<TalkToPerson callUrl={CALL_URL} contactEmail={CONTACT_EMAIL} onCall={() => track("call_clicked")} />
 			<div className="row">
 				<button type="button" onClick={onBack}>
 					Back to rules
