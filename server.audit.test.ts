@@ -51,11 +51,12 @@ describe("POST /audit", () => {
 		const first = await audit(ask(s));
 		expect(first.status).toBe(200);
 		const a = await first.json();
-		expect(Object.keys(a).sort()).toEqual(["ageSeconds", "cached", "checks", "counts", "more", "nextAllowedAt", "report"]);
+		expect(Object.keys(a).sort()).toEqual(["ageSeconds", "cached", "checks", "counts", "hidden", "nextAllowedAt", "report"]);
 		expect(a).toMatchObject({ cached: false, ageSeconds: 0, nextAllowedAt: new Date(T0 + 3 * HOUR_MS).toISOString() });
 		expect(a.report.site).toBe(s.host);
 		expect(a.report.takenAt).toBe(new Date(T0).toISOString());
-		expect(a.report.findings).toEqual([]);
+		expect(a.report.findings.length).toBe(21);
+		expect(a.report.findings.every((f: { status: string }) => f.status === "pass")).toBe(true);
 		expect(a.counts).toEqual({ passed: 21, failed: 0, optional: 0, unchecked: 0 });
 		expect(a.checks).toEqual({ left: 6, max: 7 });
 		clock = T0 + 90 * 1000;

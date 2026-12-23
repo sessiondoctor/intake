@@ -46,7 +46,7 @@ describe("the report email", () => {
 	test("has the subject, the counts, each section as Fail, Optional, Pass, then the rest in order", () => {
 		const mail = reportEmail("a@b.example", mixed, CODE);
 		expect([mail.to, mail.subject, mail.replyTo]).toEqual(["a@b.example", "Your Site Shaman report for harbor.example", "hello@sessiondoctor.com"]);
-		order(["1 passed. 4 need work. 1 optional extra. 1 could not be checked.", "Checked on December 20, 2026 (UTC).", "FOUND", "Fail", "- (Easy) The home page does not name", "What to do: Add a canonical", "- (Easy) The site has no llms.txt", "Optional", "Pass", "Could not check", "READ", "(Hard)", "Not applicable", "ACTED ON", "(Medium)", "GIVE THIS TO YOUR AGENT", "WANT IT DONE FOR YOU?", FIX_PAY_URL, "https://devan.pw/?utm_source=sessiondoctor.com", "Or reply to this email with a question.", "WHAT THIS AUDIT DID NOT LOOK AT", "- Page speed.", SENDER]);
+		order(["1 passed. 4 need work. 1 optional extra. 1 could not be checked.", "Checked on December 20, 2026 (UTC).", "FOUND", "Fail", "- (Easy) The home page does not name", "What to do: Add a canonical", "- (Easy) The site has no llms.txt", "Optional", "Pass", "Could not check", "READ", "(Hard)", "Not applicable", "ACTED ON", "(Medium)", "GIVE THIS TO YOUR AGENT", "WANT IT DONE FOR YOU?", FIX_PAY_URL, "Write harbor.example in the PayPal note, so that I know which website to fix.", "https://devan.pw/?utm_source=sessiondoctor.com", "Or reply to this email with a question.", "WHAT THIS AUDIT DID NOT LOOK AT", "- Page speed.", SENDER]);
 	});
 	test("ends with who sent it, why, and the stop link, which is also a mail header", () => {
 		expect(text.endsWith(`L2R 5H6, Canada. hello@sessiondoctor.com\nYou, or someone who typed your address, asked for this report.\nTo stop these emails: https://sessiondoctor.com/unsubscribe/?ref=${CODE}`)).toBe(true);
@@ -63,7 +63,7 @@ describe("the other mails", () => {
 	test("the follow-up is the approved text with the same footer", () => {
 		const mail = followUpEmail("a@b.example", "harbor.example", CODE);
 		expect(mail.subject).toBe("How did your agent do with harbor.example?");
-		order(["A week ago you asked for a Site Shaman report for harbor.example. Did the fixes work out?", "You can check again for free: https://sessiondoctor.com/shaman/", `If your agent got stuck, or you do not have one, I can do it for you for 199 CAD: ${FIX_PAY_URL}`, "Questions? Reply to this email.", "Devan", SENDER, `?ref=${CODE}`], mail.text);
+		order(["A week ago you asked for a Site Shaman report for harbor.example. Did the fixes work out?", "You can check again for free: https://sessiondoctor.com/shaman/", `If your agent got stuck, or you do not have one, I can do it for you for 199 CAD: ${FIX_PAY_URL}`, "Write harbor.example in the PayPal note", "Questions? Reply to this email.", "Devan", SENDER, `?ref=${CODE}`], mail.text);
 	});
 	test("the note to the owner names the website, the failures and the address", () => {
 		const mail = ownerNote("harbor.example", 4, "a@b.example");

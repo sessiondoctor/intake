@@ -57,12 +57,16 @@ const section = (report: AuditReport, group: Group): string[] => {
 	];
 };
 
-const HIRE = [
+// A PayPal.Me payment carries no reference of ours, only the note the payer writes.
+const payNote = (site: string): string => `Write ${site} in the PayPal note, so that I know which website to fix.`;
+
+const hire = (site: string): string[] => [
 	"WANT IT DONE FOR YOU?",
 	"",
 	"I am Devan. I go through your report and fix the failed items on your website.",
 	`${FIX_AMOUNT} for each of the first five websites. Full refund if I cannot do it.`,
 	`Buy the fix, ${FIX_AMOUNT}: ${FIX_PAY_URL}`,
+	payNote(site),
 	"After you pay, I reply by email within 2 business days to arrange access.",
 	`See my other packages: ${PACKAGES_URL}`,
 	"Or reply to this email with a question.",
@@ -74,7 +78,7 @@ const withStop = (mail: { to: string; subject: string; text: string }, code: str
 // Pure. With nothing failed there is nothing to fix, so the fix list and the offer are left out.
 export const reportEmail = (to: string, report: AuditReport, code: string): Mail => {
 	const counts = countFindings(report.findings);
-	const fix = counts.failed === 0 ? ["Nothing failed, so there is no fix list.", ""] : ["GIVE THIS TO YOUR AGENT", "", "Copy the text between the lines.", "----------", fixList(report), "----------", "", ...HIRE];
+	const fix = counts.failed === 0 ? ["Nothing failed, so there is no fix list.", ""] : ["GIVE THIS TO YOUR AGENT", "", "Copy the text between the lines.", "----------", fixList(report), "----------", "", ...hire(report.site)];
 	const text = [
 		`Report for ${report.site}`,
 		"",
@@ -103,6 +107,7 @@ export const followUpEmail = (to: string, site: string, code: string): Mail =>
 				`You can check again for free: ${SITE_URL}/shaman/`,
 				"",
 				`If your agent got stuck, or you do not have one, I can do it for you for ${FIX_AMOUNT}: ${FIX_PAY_URL}`,
+				payNote(site),
 				"",
 				"Questions? Reply to this email.",
 				"",

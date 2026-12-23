@@ -5,19 +5,24 @@ export const GROUPS: readonly Group[] = ["found", "read", "acted-on"];
 
 export type Counts = { passed: number; failed: number; optional: number; unchecked: number };
 
-export type FirstResult = { report: AuditReport; counts: Counts; more: Record<Group, number> };
+// How many failed and optional items of a group are left out of the answer.
+export type Hidden = { failed: number; optional: number };
+
+export type FirstResult = { report: AuditReport; counts: Counts; hidden: Record<Group, Hidden> };
 
 export const countFindings = (findings: readonly Finding[]): Counts => {
 	const count = (status: Finding["status"]): number => findings.filter((f) => f.status === status).length;
 	return { passed: count("pass"), failed: count("fail"), optional: count("optional"), unchecked: count("could-not-check") };
 };
 
-// Pure: the answer without an email. One failed item for each group; every other item is a count and is not in the answer.
+// Pure: the answer without an email. In each group: the failed item to fix first, then all that passed, could not be checked or does
+// not apply. The other failed items and the optional ones are counts, and are not in the answer.
 export const firstResult = (report: AuditReport): FirstResult => {
-	const failed = GROUPS.map((g) => ({ group: g, items: failedIn(report.findings, g) }));
+	const open = (f: Finding): boolean => f.status !== "fail" && f.status !== "optional";
+	const groups = GROUPS.map((group) => ({ group, all: report.findings.filter((f) => f.group === group), failed: failedIn(report.findings, group) }));
 	return {
-		report: { ...report, findings: failed.flatMap((f) => f.items.slice(0, 1)) },
+		report: { ...report, findings: groups.flatMap((g) => [...g.failed.slice(0, 1), ...g.all.filter(open)]) },
 		counts: countFindings(report.findings),
-		more: Object.fromEntries(failed.map((f) => [f.group, Math.max(0, f.items.length - 1)])) as Record<Group, number>,
+		hidden: Object.fromEntries(groups.map((g) => [g.group, { failed: Math.max(0, g.failed.length - 1), optional: g.all.filter((f) => f.status === "optional").length }])) as Record<Group, Hidden>,
 	};
 };

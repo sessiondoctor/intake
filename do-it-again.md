@@ -149,7 +149,7 @@ Business picker and workspace wording (branch feature/business-picker):
 ## Site Shaman funnel (branch feature/shaman-funnel)
 
 Spec and plan: sessiondoctor-website docs/superpowers/specs/2026-12-23-shaman-funnel-design.md, docs/plan-shaman-funnel.md.
-- Route: POST /audit `{url}` answers the first result: `{report, counts, more, checks, cached, ageSeconds, nextAllowedAt?}`. report.findings holds one failed item for each group and nothing hidden. A site limit is 429 with `{error, nextAllowedAt, site, checks}`.
+- Route: POST /audit `{url}` answers the first result: `{report, counts, hidden, checks, cached, ageSeconds, nextAllowedAt?}`. report.findings holds one failed item for each group and all that passed, could not be checked or does not apply; hidden counts the other failed and the optional items. A site limit is 429 with `{error, nextAllowedAt, site, checks}`.
 - POST /audit `{url, email, want: "full"}` emails the full report and answers `{sent}`. It uses the latest report when that is under a day old or no new check is allowed. sent is also true when a mail limit or a stop held the mail back; it is false when mail is off, failing or at the daily total.
 - src/shaman/advice.ts: order, effort, instruction for each item. first.ts: the cut. email.ts: the texts and the price (also in site.config.ts of the website: change both). funnel.ts: limits, claims, follow-up. stops.ts: stop list. src/mail.ts: Resend, files or off.
 - Data files: audit-requests.jsonl (full report requests with the consent wording version, 30 days), audit-mail.jsonl (each email, claimed before it is sent, 30 days), audit-stop-codes.jsonl (code and address hash, 90 days), audit-stopped.jsonl (address hash, kept). Limit hits no longer hold an email.

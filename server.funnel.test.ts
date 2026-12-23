@@ -35,11 +35,11 @@ afterEach(() => {
 });
 
 describe("the funnel through the route", () => {
-	test("the first answer shows one failed item and counts the other; the email holds both", async () => {
+	test("the first answer shows what passed and one failed item, and counts the other; the email holds both", async () => {
 		const text = await (await post()).text();
 		const first = JSON.parse(text);
-		expect(first.report.findings.map((f: { id: string }) => f.id)).toEqual(["canonical"]);
-		expect([first.counts.failed, first.more.found]).toEqual([2, 1]);
+		expect(first.report.findings.filter((f: { status: string }) => f.status !== "pass").map((f: { id: string }) => f.id)).toEqual(["canonical"]);
+		expect([first.counts.failed, first.counts.passed, first.hidden.found.failed]).toEqual([2, 19, 1]);
 		expect(text).not.toContain("llms.txt");
 		const res = await full();
 		expect([res.status, await res.json()]).toEqual([200, { sent: true }]);

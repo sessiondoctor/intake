@@ -42,21 +42,22 @@ describe("advice", () => {
 
 describe("the first result", () => {
 	const all = failing.map((id) => fail(id, `evidence of ${id}`));
-	const cut = firstResult(report([...all, fail("ard-file", "none"), pass("mcp-card", "yes"), unknown("ard-pointer", "")]));
-	test("holds one failed item for each group and the counts of the rest", () => {
-		expect(cut.report.findings.map((f) => f.id)).toEqual(["canonical", "no-js-text", "contact-route"]);
-		expect(cut.more).toEqual({ found: 5, read: 10, "acted-on": 0 });
+	const cut = firstResult(report([...all, fail("ard-file", "evidence of ard-file"), pass("mcp-card", "yes"), unknown("ard-pointer", "")]));
+	test("holds one failed item for each group, everything that passed or could not be checked, and the counts of the rest", () => {
+		expect(cut.report.findings.map((f) => f.id)).toEqual(["canonical", "mcp-card", "ard-pointer", "no-js-text", "contact-route"]);
+		expect(cut.hidden).toEqual({ found: { failed: 5, optional: 1 }, read: { failed: 10, optional: 0 }, "acted-on": { failed: 0, optional: 0 } });
 		expect(cut.counts).toEqual({ passed: 1, failed: 18, optional: 1, unchecked: 1 });
 	});
 	test("no hidden item is in the answer: not its id, its text or its evidence", () => {
 		const text = JSON.stringify(cut);
-		const hidden = all.filter((f) => !cut.report.findings.includes(f));
-		expect(hidden.length).toBe(15);
+		const hidden = [...all, fail("ard-file", "evidence of ard-file")].filter((f) => !cut.report.findings.some((s) => s.id === f.id));
+		expect(hidden.length).toBe(16);
 		for (const f of hidden) for (const part of [`"${f.id}"`, f.text, f.evidence]) expect(text).not.toContain(part);
 	});
-	test("nothing failed: no items, nothing more", () => {
+	test("nothing failed: what passed is shown, nothing is hidden", () => {
 		const good = firstResult(report([pass("canonical", "x")]));
-		expect([good.report.findings, good.more]).toEqual([[], { found: 0, read: 0, "acted-on": 0 }]);
+		expect(good.report.findings).toEqual([pass("canonical", "x")]);
+		expect(Object.values(good.hidden)).toEqual(Array(3).fill({ failed: 0, optional: 0 }));
 		expect(GROUPS).toEqual(["found", "read", "acted-on"]);
 		expect(countFindings([])).toEqual({ passed: 0, failed: 0, optional: 0, unchecked: 0 });
 	});
