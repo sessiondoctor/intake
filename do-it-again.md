@@ -128,3 +128,20 @@ The claims question no longer asks "without checking": the prompt is "Before you
 - Business type: Status gains not-applicable (src/audit/types.ts). siteKind in src/audit/page.ts reads structured data only: a software type (SoftwareApplication, WebApplication, MobileApplication, SoftwareSourceCode) and no business place type other than Organization gives software; everything else stays unclear. For software, fact-hours, fact-phone and fact-address that are MISSING report not-applicable with a plain sentence (COPY, src/audit/copy.ts); a fact that is present still passes with evidence. Shell pages stay could-not-check. notApplicable in src/audit/finding.ts refuses ids with no sentence.
 - Fixtures: src/audit/fixtures/software.html, shop.html, restaurant.html, consultant.html. Tests: describe "kind of site" in src/audit/index.test.ts. bun test src/audit --coverage keeps 100 percent on the src/audit files.
 - bun run lint has 12 errors that exist without this change (src/shaman/fetch.test.ts and others); none in src/audit.
+
+Business picker and workspace wording (branch feature/business-picker):
+- No valid ?pack=, no VITE_PACK default, no ?kiosk=1: the page shows src/components/Picker.tsx (heading, nine links, Not sure) instead of the restaurant landing page. Decision is the pure needsPicker/pickerFor in src/packs/picker.ts. selectPack is unchanged (still falls back to restaurant for kiosk and tests).
+- Labels and the Not sure note live in PICKER_CHOICES (src/packs/picker.ts); a test checks every pack id appears once. Each choice is a plain link built by packHref, so the doctor gap ids ride along in memory only.
+- The doctor banner shows on the picker when the link had gap ids. Landing lost its pack list; it shows "Not your kind of business? Choose again" only when chooseAgainHref returns a link (no kiosk, no build default).
+- Exit screen: WORKSPACE_EXPLAINER paragraph under "Create your workspace (optional)". Consent text and version untouched.
+- Tests changed: render.test.tsx and gapbanner.test.tsx (landing pack list gone), gaps.test.ts (allowed files list gains Picker.tsx, picker.ts). New: src/components/picker.test.tsx.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser.
+## Printable rulebook (branch feature/printable-rulebook)
+
+- Button "Print or save as PDF" on the rules review screen and on the Exit screen (after the Markdown download). It calls window.print(); no library, no request, no event.
+- src/logic/rulebook.ts: pure groups (confirmed, adjusted, not reviewed yet; discarded left out), formatDate (browser clock), cleanPreparedFor, the exact closing and footer text.
+- src/components/Rulebook.tsx: Rulebook (pure view, hidden on screen) and PrintControl (button, optional Prepared for field in component state only: never stored, sent, saved or in the handoff).
+- src/index.css: .rulebook is display none on screen; @media print hides everything else in the page and the card, forces black on white (so dark mode prints light), 11.5pt, break-inside avoid on rules and the closing box.
+- src/theme.test.tsx: #fff and #000 allowed, and only inside the print block.
+- Spec: sessiondoctor-website docs/superpowers/specs/2026-12-22-printable-rulebook-design.md.
+- Verify: bun test (14 known failures need Postgres or a control plane), bun run build. Not run in a browser: check Chrome print preview (margins, page breaks, rule near a page edge, dark mode).

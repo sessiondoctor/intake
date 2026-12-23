@@ -8,12 +8,16 @@ import type { EventType } from "../logic/events";
 import type { Profile } from "../logic/profile";
 import type { Rule } from "../logic/rules";
 import type { Pack } from "../packs/types";
+import { PrintControl } from "./Rulebook";
 
 type Props = { pack: Pack; profile: Profile; rules: Rule[]; session: string; track: (t: EventType) => void; onBack: () => void; extras?: Extras; onNextCustomer?: () => void };
 
 const CALL_URL: string | undefined = import.meta.env.VITE_CALL_URL || undefined;
 // Where a person writes to ask for deletion. Set VITE_CONTACT_EMAIL before bun run build; until then sending is switched off.
 const CONTACT_EMAIL: string | undefined = import.meta.env.VITE_CONTACT_EMAIL || undefined;
+
+// Owner-approved text above the workspace form. Not the consent text.
+export const WORKSPACE_EXPLAINER = "A workspace keeps these rules for you and lets your agent check with it before it acts. The agent sends what it plans to do, the workspace checks it against your rules, and you approve or decline on a web page. Today this is a rehearsal: nothing is carried out for you, and your agent still does the work. You do not need a workspace to use the downloaded rules.";
 
 export const download = (name: string, markdown: string): void => {
 	const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
@@ -22,6 +26,31 @@ export const download = (name: string, markdown: string): void => {
 	a.download = name;
 	a.click();
 	URL.revokeObjectURL(url);
+};
+
+// Pure view: a booking link when one is set, else a plain email line, else nothing. A set-up note never reaches a visitor.
+export const TalkToPerson = ({ callUrl, contactEmail, onCall }: { callUrl?: string; contactEmail?: string; onCall?: () => void }) => {
+	if (callUrl) {
+		return (
+			<>
+				<h2>Talk to a person (optional)</h2>
+				<a className="button" href={callUrl} target="_blank" rel="noopener noreferrer" onClick={onCall}>
+					Book a call
+				</a>
+			</>
+		);
+	}
+	if (contactEmail) {
+		return (
+			<>
+				<h2>Talk to a person (optional)</h2>
+				<p>
+					Write to <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
+				</p>
+			</>
+		);
+	}
+	return null;
 };
 
 export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onNextCustomer }: Props) => {
@@ -58,7 +87,9 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 				Download profile and rules
 			</button>
 			<p className="small">The file is saved in this device's Downloads folder. It stays there after Next customer. Delete it from Downloads if the device is shared.</p>
+			<PrintControl profile={profile} rules={rules} />
 			<h2>Create your workspace (optional)</h2>
+			<p>{WORKSPACE_EXPLAINER}</p>
 			<form onSubmit={submit} noValidate>
 				<label>
 					Email address
@@ -80,14 +111,7 @@ export const Exit = ({ pack, profile, rules, session, track, onBack, extras, onN
 					{message}
 				</p>
 			</form>
-			<h2>Talk to a person (optional)</h2>
-			{CALL_URL ? (
-				<a className="button" href={CALL_URL} target="_blank" rel="noopener noreferrer" onClick={() => track("call_clicked")}>
-					Book a call
-				</a>
-			) : (
-				<p className="placeholder">Book-a-call link: PLACEHOLDER, not set yet (set VITE_CALL_URL).</p>
-			)}
+			<TalkToPerson callUrl={CALL_URL} contactEmail={CONTACT_EMAIL} onCall={() => track("call_clicked")} />
 			<div className="row">
 				<button type="button" onClick={onBack}>
 					Back to rules

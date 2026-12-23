@@ -31,11 +31,9 @@ describe("GapBanner", () => {
 	});
 });
 
-describe("Landing keeps the gaps for the picker", () => {
-	test("pack links carry the known gap ids, and only those", () => {
-		const html = renderToString(<Landing pack={PACKS.restaurant} gaps={["undo", "records"]} onStart={() => undefined} hasSaved={false} />);
-		expect(html).toContain('href="?pack=software&amp;gaps=undo,records"');
-		const plain = renderToString(<Landing pack={PACKS.restaurant} onStart={() => undefined} hasSaved={false} />);
-		expect(plain).toContain('href="?pack=software"');
+describe("Landing no longer lists packs", () => {
+	test("the picker screen carries the gaps now; the landing page has no pack links", () => {
+		const html = renderToString(<Landing pack={PACKS.restaurant} onStart={() => undefined} hasSaved={false} />);
+		expect(html).not.toContain("?pack=");
 	});
 });

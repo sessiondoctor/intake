@@ -155,8 +155,8 @@ describe("links", () => {
 });
 
 describe("index.css colours", () => {
-	// Only a colour inside var() or one of these is allowed; the focus ring blue has no brand token.
-	const allowed = ["#1c64f2"];
+	// Only a colour inside var() or one of these is allowed; the focus ring blue has no brand token. #fff and #000 are for the print block only (checked below).
+	const allowed = ["#1c64f2", "#fff", "#000"];
 	const named = "white|black|red|green|blue|gray|grey|orange|yellow|purple|silver|navy|teal|maroon|olive|lime|aqua|fuchsia";
 	const colour = new RegExp(`#[0-9a-fA-F]{3,8}\\b|\\b(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\\(|:\\s*(${named})\\b|\\b(${named})\\s*[;,]`, "g");
 	const css = read("src", "index.css").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -165,6 +165,12 @@ describe("index.css colours", () => {
 	test("no hard-coded colour outside the allow-list and the --danger token", () => {
 		const found = lines.flatMap((l) => (l.match(colour) ?? []).filter((c) => !allowed.includes(c.toLowerCase())));
 		expect(found).toEqual([]);
+	});
+
+	test("white and black appear only inside the print block, which is always light", () => {
+		const screen = css.slice(0, css.indexOf("@media print"));
+		expect(screen).not.toMatch(/#fff\b|#000\b/);
+		expect(css.slice(css.indexOf("@media print"))).toMatch(/#fff/);
 	});
 
 	test("the check sees a hard-coded colour", () => {

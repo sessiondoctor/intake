@@ -54,6 +54,20 @@ describe("shared tablet wording", () => {
 	});
 });
 
+describe("talk to a person", () => {
+	test("a booking link wins, an email line is the fallback, and with neither nothing shows (never a set-up note)", async () => {
+		const { TalkToPerson } = await import("./Exit");
+		const link = renderToString(<TalkToPerson callUrl="https://cal.example/x" contactEmail="hello@example.com" />);
+		expect(link).toContain("Book a call");
+		expect(link).toContain('href="https://cal.example/x"');
+		const mail = renderToString(<TalkToPerson contactEmail="hello@example.com" />);
+		expect(mail).toContain("mailto:hello@example.com");
+		expect(mail).not.toContain("Book a call");
+		expect(renderToString(<TalkToPerson />)).toBe("");
+		for (const html of [link, mail]) expect(html).not.toContain("PLACEHOLDER");
+	});
+});
+
 describe("inline messages for bad numbers", () => {
 	test("Interview shows a message with the value that will be used when a percent answer is not valid, and none otherwise", async () => {
 		const { Interview } = await import("./Interview");
@@ -80,11 +94,10 @@ describe("long words wrap (stylesheet)", () => {
 });
 
 describe("landing", () => {
-	test("it lists every kind of business, links the others and marks the current one", () => {
+	test("it shows the chosen pack, with no pack list (the picker screen switches pack)", () => {
 		const html = renderToString(<Landing pack={PACKS.shop} onStart={() => undefined} hasSaved={false} />);
-		for (const p of Object.values(PACKS)) expect(html).toContain(p.title.replace(/'/g, "&#x27;"));
-		expect(html).toContain('href="?pack=software"');
-		expect(html).not.toContain('href="?pack=shop"');
+		expect(html).toContain(PACKS.shop.headline);
+		expect(html).not.toContain("?pack=");
 	});
 
 	test("Start over shows only when something is saved, as an in-page control", () => {
