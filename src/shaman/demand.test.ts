@@ -27,6 +27,10 @@ describe("summarizeDemand", () => {
 		expect(summarizeDemand(rows, NOW)).toEqual([{ site: "a.example", hits: 3, emails: 3 }]);
 		expect(summarizeDemand([hit("a.example", "x@p.example", 31)], NOW)).toEqual([]);
 	});
+	test("a hit without an email counts as a hit and as nobody", () => {
+		const { email: _email, ...row } = hit("a.example", "x@p.example");
+		expect(summarizeDemand([row, hit("a.example", "x@p.example")], NOW)).toEqual([{ site: "a.example", hits: 2, emails: 1 }]);
+	});
 	test("rows that are not limit hits, or are damaged, are ignored", () => {
 		const rows = [hit("a.example", "x@p.example", 1, { outcome: "served" }), hit("a.example", "x@p.example", 1, { email: 5 }), hit("a.example", "x@p.example", 1, { site: null }), null, 4, "x", {}, hit("a.example", "x@p.example")];
 		expect(summarizeDemand(rows, NOW)).toEqual([{ site: "a.example", hits: 1, emails: 1 }]);

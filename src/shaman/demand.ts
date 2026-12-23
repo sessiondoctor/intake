@@ -3,11 +3,12 @@ import { isFresh } from "./store";
 
 export type Demand = { site: string; hits: number; emails: number };
 
-type Hit = { site: string; email: string };
+// Hits from before the page stopped asking for an email carry one.
+type Hit = { site: string; email?: string };
 
 const asHit = (row: unknown): Hit | null => {
 	const r = row as { outcome?: unknown; site?: unknown; email?: unknown } | null;
-	return r !== null && typeof r === "object" && r.outcome === "limit-hit" && typeof r.site === "string" && typeof r.email === "string" ? { site: r.site, email: r.email.trim().toLowerCase() } : null;
+	return r !== null && typeof r === "object" && r.outcome === "limit-hit" && typeof r.site === "string" && (r.email === undefined || typeof r.email === "string") ? { site: r.site, ...(typeof r.email === "string" ? { email: r.email.trim().toLowerCase() } : {}) } : null;
 };
 
 // Limit hits per site inside the window: how many, and how many different people. Most hits first, then by name. Pure.
@@ -18,7 +19,7 @@ export const summarizeDemand = (rows: readonly unknown[], now: number, windowMs:
 		if (hit === null) continue;
 		const entry = bySite.get(hit.site) ?? { hits: 0, emails: new Set<string>() };
 		entry.hits++;
-		entry.emails.add(hit.email);
+		if (hit.email !== undefined) entry.emails.add(hit.email);
 		bySite.set(hit.site, entry);
 	}
 	return [...bySite].map(([site, e]) => ({ site, hits: e.hits, emails: e.emails.size })).sort((a, b) => b.hits - a.hits || (a.site < b.site ? -1 : a.site > b.site ? 1 : 0));

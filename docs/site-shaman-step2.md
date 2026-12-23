@@ -1,5 +1,7 @@
 # Site Shaman step 2: fetch, cache, limits, route (do it again)
 
+The route and the files with an email changed later: see "Site Shaman funnel" in do-it-again.md.
+
 Branch `site-shaman`, worktree `../sessiondoctor-intake-wt-shaman`. Plan: `crm/docs/superpowers/plans/plan-site-shaman.md`. Step 1: `docs/site-shaman-step1.md`.
 
 ## What was built

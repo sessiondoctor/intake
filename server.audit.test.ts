@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { goodSite, localSite } from "./test-support/site";
@@ -51,28 +51,26 @@ describe("POST /audit", () => {
 		const first = await audit(ask(s));
 		expect(first.status).toBe(200);
 		const a = await first.json();
-		expect(Object.keys(a).sort()).toEqual(["ageSeconds", "cached", "nextAllowedAt", "report"]);
+		expect(Object.keys(a).sort()).toEqual(["ageSeconds", "cached", "checks", "counts", "more", "nextAllowedAt", "report"]);
 		expect(a).toMatchObject({ cached: false, ageSeconds: 0, nextAllowedAt: new Date(T0 + 3 * HOUR_MS).toISOString() });
 		expect(a.report.site).toBe(s.host);
 		expect(a.report.takenAt).toBe(new Date(T0).toISOString());
-		expect(a.report.findings.every((f: { status: string }) => f.status === "pass")).toBe(true);
+		expect(a.report.findings).toEqual([]);
+		expect(a.counts).toEqual({ passed: 21, failed: 0, optional: 0, unchecked: 0 });
+		expect(a.checks).toEqual({ left: 6, max: 7 });
 		clock = T0 + 90 * 1000;
 		const b = await (await audit(ask(s, { email: "other@person.example" }))).json();
 		expect(b).toMatchObject({ cached: true, ageSeconds: 90 });
 		expect(b.report).toEqual(a.report);
 		expect(s.hits.filter((h) => h === "/").length).toBe(1);
 	});
-	test("the email goes to the requests file only, lowercased, with consent, site and time; never into the cache or the answer", async () => {
+	test("the first result needs no email, and one that is sent anyway is neither stored nor answered", async () => {
 		const s = start();
+		expect((await audit({ url: `http://${s.host}/` })).status).toBe(200);
 		const text = await (await audit(ask(s))).text();
-		await audit(ask(s, { email: "second@person.example" }));
 		expect(text.toLowerCase()).not.toContain("person.example");
+		expect(readdirSync(dir)).toEqual([REPORTS_FILE]);
 		expect(read(REPORTS_FILE).toLowerCase()).not.toContain("person.example");
-		expect(rows(REPORTS_FILE).length).toBe(1);
-		expect(rows(REQUESTS_FILE)).toEqual([
-			{ email: "owner@person.example", consent: true, site: s.host, at: T0 },
-			{ email: "second@person.example", consent: true, site: s.host, at: T0 },
-		]);
 	});
 	test("a plain site name is accepted and only its host is used", async () => {
 		const s = start();
@@ -83,13 +81,13 @@ describe("POST /audit", () => {
 	test("bad input is 400 and nothing is fetched or stored", async () => {
 		const s = start();
 		const bad: Record<string, unknown>[] = [
-			ask(s, { consent: false }),
-			ask(s, { consent: "true" }),
-			ask(s, { consent: undefined }),
-			ask(s, { email: "nope" }),
-			ask(s, { email: "" }),
-			ask(s, { email: undefined }),
-			ask(s, { email: 5 }),
+			ask(s, { want: "all" }),
+			ask(s, { want: true }),
+			ask(s, { want: "full", email: "nope" }),
+			ask(s, { want: "full", email: "" }),
+			ask(s, { want: "full", email: undefined }),
+			ask(s, { want: "full", email: 5 }),
+			ask(s, { want: "full", url: "http://10.0.0.1/" }),
 			ask(s, { url: "" }),
 			ask(s, { url: 5 }),
 			ask(s, { url: "ftp://example.com/" }),
@@ -148,7 +146,7 @@ describe("POST /audit", () => {
 });
 
 describe("per-site limits through the route", () => {
-	test("inside 3 hours after the cache ran out: 429 with the next allowed time, no fetch, no request record", async () => {
+	test("inside 3 hours after the cache ran out: 429 with the next allowed time and the checks left, no fetch, no request record", async () => {
 		const s = start();
 		server = bootWith({ auditCacheMs: 60 * 1000 });
 		await audit(ask(s), server);
@@ -158,13 +156,14 @@ describe("per-site limits through the route", () => {
 		const body = await res.json();
 		expect(body.nextAllowedAt).toBe(new Date(T0 + 3 * HOUR_MS).toISOString());
 		expect(body.error).toContain(body.nextAllowedAt);
+		expect(body).toMatchObject({ site: s.host, checks: { left: 6, max: 7 } });
 		expect(res.headers.get("retry-after")).toBe(String((3 * HOUR_MS - 10 * 60 * 1000) / 1000));
 		expect(s.hits.filter((h) => h === "/").length).toBe(1);
-		expect(rows(REQUESTS_FILE).length).toBe(1);
+		expect(read(REQUESTS_FILE)).toBe("");
 		clock = T0 + 3 * HOUR_MS;
 		expect((await (await audit(ask(s), server)).json()).cached).toBe(false);
 	});
-	test("a refused request is recorded as a limit hit with the email, consent, site, time and the limit; a served or cached one is not", async () => {
+	test("a refused request is recorded as a limit hit with the site, time and the limit, never the email; a served or cached one is not", async () => {
 		const s = start();
 		server = bootWith({ auditCacheMs: 60 * 1000 });
 		await audit(ask(s), server);
@@ -173,16 +172,10 @@ describe("per-site limits through the route", () => {
 		expect(read(LIMIT_HITS_FILE)).toBe("");
 		clock = T0 + 10 * 60 * 1000;
 		expect((await audit(ask(s, { email: "Late@Person.example" }), server)).status).toBe(429);
-		expect(rows(LIMIT_HITS_FILE)).toEqual([{ email: "late@person.example", consent: true, site: s.host, at: clock, outcome: "limit-hit", limit: "3h" }]);
-		expect(rows(REQUESTS_FILE).length).toBe(2);
+		expect(rows(LIMIT_HITS_FILE)).toEqual([{ site: s.host, at: clock, outcome: "limit-hit", limit: "3h" }]);
 	});
-	test("a limit hit is recorded only when the email and consent were valid, and not for the client limiter", async () => {
+	test("a limit hit is not recorded for the client limiter", async () => {
 		const s = start();
-		server = bootWith({ auditCacheMs: 60 * 1000 });
-		await audit(ask(s), server);
-		clock = T0 + 10 * 60 * 1000;
-		for (const over of [{ consent: false }, { consent: "true" }, { email: "nope" }, { email: undefined }]) expect([JSON.stringify(over), (await audit(ask(s, over), server)).status]).toEqual([JSON.stringify(over), 400]);
-		expect(read(LIMIT_HITS_FILE)).toBe("");
 		const limited = bootWith();
 		for (let i = 0; i < 10; i++) await audit({}, limited);
 		expect((await audit(ask(s), limited)).status).toBe(429);

@@ -12,11 +12,14 @@ export const LIMIT_HITS_FILE = "audit-limit-hits.jsonl";
 // One line per fresh run. Public data only: the site, the start time and the report. Never an email.
 export type ReportRow = { site: string; at: number; report: AuditReport };
 
-// One line per served request. The only place an email lives, apart from the submissions file.
-export type RequestRow = { email: string; consent: true; site: string; at: number };
+// The line beside the button that the person agreed to. A new wording gets a new version.
+export const CONSENT_LINE = "shaman-2026-12-23";
+
+// One line per request for the full report. An email lives here, in the mail file and in the submissions file only.
+export type RequestRow = { email: string; consent: true; consentVersion: string; site: string; at: number };
 
 // One line per request refused by a per-site limit (429): the demand signal for a possible larger tier. Same retention.
-export type LimitHitRow = { email: string; consent: true; site: string; at: number; outcome: "limit-hit"; limit: string };
+export type LimitHitRow = { site: string; at: number; outcome: "limit-hit"; limit: string };
 
 export const isFresh = (row: unknown, now: number, maxAgeMs: number = RETENTION_MS): boolean => {
 	const at = (row as { at?: unknown } | null)?.at;

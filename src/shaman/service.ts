@@ -1,9 +1,9 @@
 import type { AuditReport } from "../audit";
 import type { RunResult } from "./fetch";
-import { RULES, checkLimits } from "./limits";
+import { DAY_MS, RULES, checkLimits, checksLeft } from "./limits";
 import type { Rule } from "./limits";
 import type { Site } from "./site";
-import { LIMIT_HITS_FILE, REPORTS_FILE, REQUESTS_FILE, purgeFile, readRows, retain } from "./store";
+import { CONSENT_LINE, LIMIT_HITS_FILE, REPORTS_FILE, REQUESTS_FILE, purgeFile, readRows, retain } from "./store";
 import type { LimitHitRow, ReportRow, RequestRow } from "./store";
 
 export type Outcome =
@@ -25,6 +25,11 @@ export type ServiceOptions = {
 	append: (name: string, row: unknown) => void;
 	rules?: readonly Rule[];
 };
+
+export type FullOutcome = { kind: "report"; report: AuditReport } | { kind: "busy" } | { kind: "error"; error: string };
+
+// The email carries the report the person saw while it is younger than this.
+export const SEEN_MS = DAY_MS;
 
 type Fresh = { kind: "report"; row: ReportRow } | { kind: "busy" } | { kind: "error"; error: string };
 
@@ -56,7 +61,7 @@ export const createAuditService = (o: ServiceOptions) => {
 		return { kind: "report", row };
 	};
 
-	return {
+	const service = {
 		request: async (site: Site, guard: Guard): Promise<Outcome> => {
 			const now = o.now();
 			const hit = latest(site.site);
@@ -83,14 +88,24 @@ export const createAuditService = (o: ServiceOptions) => {
 				inflight.delete(site.site);
 			}
 		},
-		// Only for a request that was answered with a report.
+		checks: (site: string): { left: number; max: number } => checksLeft(mine(site).map((r) => r.at), o.now(), rules),
+		// Never refused by a site limit: when no new check is allowed, the latest report is used.
+		full: async (site: Site, guard: Guard): Promise<FullOutcome> => {
+			const seen = latest(site.site);
+			if (seen !== undefined && o.now() - seen.at < SEEN_MS) return { kind: "report", report: seen.report };
+			const out = await service.request(site, guard);
+			if (out.kind !== "limited") return out;
+			const last = latest(site.site);
+			return last === undefined ? { kind: "busy" } : { kind: "report", report: last.report };
+		},
+		// Only for a request for the full report.
 		record: (email: string, site: string): void => {
-			const row: RequestRow = { email, consent: true, site, at: o.now() };
+			const row: RequestRow = { email, consent: true, consentVersion: CONSENT_LINE, site, at: o.now() };
 			o.append(REQUESTS_FILE, row);
 		},
 		// Only for a request that was refused by a site limit.
-		recordLimitHit: (email: string, site: string, limit: string): void => {
-			const row: LimitHitRow = { email, consent: true, site, at: o.now(), outcome: "limit-hit", limit };
+		recordLimitHit: (site: string, limit: string): void => {
+			const row: LimitHitRow = { site, at: o.now(), outcome: "limit-hit", limit };
 			o.append(LIMIT_HITS_FILE, row);
 		},
 		purge: (): { reports: number; requests: number; limitHits: number } => {
@@ -99,4 +114,5 @@ export const createAuditService = (o: ServiceOptions) => {
 			return { reports: purgeFile(o.dataDir, REPORTS_FILE, now), requests: purgeFile(o.dataDir, REQUESTS_FILE, now), limitHits: purgeFile(o.dataDir, LIMIT_HITS_FILE, now) };
 		},
 	};
+	return service;
 };

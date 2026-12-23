@@ -8,11 +8,15 @@ import { cleanOwnerName, cleanProfile, cleanRules, clampAt, isSession, rememberB
 import { handOff, type HandoffConfig, readServiceKey, type SubmissionRow } from "./src/onboard";
 import { scanSite } from "./src/scan";
 import type { ScanOptions } from "./src/scan";
+import type { Mailer } from "./src/mail";
 import { runAudit } from "./src/shaman/fetch";
-import { DAY_MS, cacheMsFrom } from "./src/shaman/limits";
+import { firstResult } from "./src/shaman/first";
+import { createFunnel } from "./src/shaman/funnel";
+import { DAY_MS, HOUR_MS, cacheMsFrom } from "./src/shaman/limits";
 import { createAuditService } from "./src/shaman/service";
 import type { Guard } from "./src/shaman/service";
 import { normalizeSite } from "./src/shaman/site";
+import type { Site } from "./src/shaman/site";
 
 export const MAX_BODY_BYTES = 20 * 1024;
 export const SCAN_LIMIT = 10;
@@ -21,8 +25,14 @@ export const SCAN_CONCURRENCY = 4;
 export const SCAN_GLOBAL_PER_MINUTE = 60;
 const MAX_URL_LENGTH = 2048;
 export const AUDIT_PURGE_MS = DAY_MS;
+export const FOLLOW_UP_CHECK_MS = HOUR_MS;
+// An answer about a report email never comes sooner than this, so its speed does not tell whether a mail was held back.
+export const FULL_ANSWER_MS = 1500;
 
-export type ServerOptions = { port: number; dataDir: string; handoff?: HandoffConfig; staticDir?: string; hostname?: string; bodyDeadlineMs?: number; maxFileBytes?: number; now?: () => number; auditCacheMs?: number; auditPurgeMs?: number; auditScan?: ScanOptions };
+// mailer null: mail is off and the page says that the email could not be sent.
+export type MailOptions = { mailer: Mailer | null; stopFile: string | undefined; dailyMax?: number; checkMs?: number; answerMs?: number };
+
+export type ServerOptions = { port: number; dataDir: string; handoff?: HandoffConfig; staticDir?: string; hostname?: string; bodyDeadlineMs?: number; maxFileBytes?: number; now?: () => number; auditCacheMs?: number; auditPurgeMs?: number; auditScan?: ScanOptions; mail?: MailOptions };
 
 export const EVENT_LIMIT = 120;
 export const SUBMIT_LIMIT = 10;
@@ -212,10 +222,19 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number; 
 		append,
 		run: (site, takenAt) => runAudit(site, takenAt, { ...opts.auditScan, allowLoopback: loopbackAllowed() }),
 	});
-	// Retention: old reports and requests go at start and once a day.
-	auditService.purge();
-	const purgeTimer = setInterval(() => auditService.purge(), opts.auditPurgeMs ?? AUDIT_PURGE_MS);
+	const funnel = createFunnel({ dataDir: opts.dataDir, now: clock, append, mailer: opts.mail?.mailer ?? null, stopFile: opts.mail?.stopFile, dailyMax: opts.mail?.dailyMax });
+	// Retention: old reports, requests and mail records go at start and once a day.
+	const purge = () => {
+		auditService.purge();
+		funnel.purge();
+	};
+	purge();
+	const purgeTimer = setInterval(purge, opts.auditPurgeMs ?? AUDIT_PURGE_MS);
 	purgeTimer.unref();
+	const followUp = () => void funnel.followUp().catch(() => console.error("sessiondoctor intake: follow-up failed"));
+	followUp();
+	const followUpTimer = setInterval(followUp, opts.mail?.checkMs ?? FOLLOW_UP_CHECK_MS);
+	followUpTimer.unref();
 	const eventLimiter = createRateLimiter(EVENT_LIMIT, SCAN_WINDOW_MS);
 	const submitLimiter = createRateLimiter(SUBMIT_LIMIT, SCAN_WINDOW_MS);
 	const tooMany = () => Response.json({ error: "too many requests, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
@@ -302,7 +321,20 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number; 
 		}
 	};
 
-	// Body: url (a site name or address; only the host is used), email, consent. Loopback is never settable here.
+	// Emails the full report. The answer says only whether mail works, never what is known about the address.
+	const onFull = async (email: string, site: Site, busy: () => Response): Promise<Response> => {
+		const started = Date.now();
+		const out = await auditService.full(site, guard);
+		if (out.kind === "busy") return busy();
+		if (out.kind === "error") return json(422, { error: out.error });
+		auditService.record(email, site.site);
+		const sent = await funnel.sendReport(email, out.report);
+		await Bun.sleep(Math.max(0, (opts.mail?.answerMs ?? FULL_ANSWER_MS) - (Date.now() - started)));
+		return json(200, { sent });
+	};
+
+	// Body: url (a site name or address; only the host is used). With want "full" also email: the full report goes there and
+	// is never in the answer. Loopback is never settable here.
 	const onAudit = async (req: Request, client: string): Promise<Response> => {
 		if (!auditLimiter.allow(client, Date.now())) return Response.json({ error: "too many audits, try again in a minute" }, { status: 429, headers: { "retry-after": "60" } });
 		const busy = () => Response.json({ error: "the scanner is busy, try again shortly" }, { status: 503, headers: { "retry-after": "10" } });
@@ -315,10 +347,13 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number; 
 		} finally {
 			bodyReads--;
 		}
-		if (b.consent !== true) throw new HttpError(400, "consent is required");
-		if (!isValidEmail(b.email)) throw new HttpError(400, "a valid email is required");
+		if (b.want !== undefined && b.want !== "full") throw new HttpError(400, "unknown request");
 		const site = normalizeSite(b.url, loopbackAllowed());
 		if (!site.ok) throw new HttpError(400, site.reason);
+		if (b.want === "full") {
+			if (!isValidEmail(b.email)) throw new HttpError(400, "a valid email is required");
+			return await onFull(b.email.trim().toLowerCase(), site, busy);
+		}
 		const out = await auditService.request(site, guard);
 		switch (out.kind) {
 			case "busy":
@@ -326,12 +361,11 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number; 
 			case "error":
 				return json(422, { error: out.error });
 			case "limited":
-				auditService.recordLimitHit(b.email.trim().toLowerCase(), site.site, out.limit);
-				return Response.json({ error: out.message, nextAllowedAt: out.nextAllowedAt }, { status: 429, headers: { "retry-after": String(Math.max(1, Math.ceil((Date.parse(out.nextAllowedAt) - clock()) / 1000))) } });
+				auditService.recordLimitHit(site.site, out.limit);
+				return Response.json({ error: out.message, nextAllowedAt: out.nextAllowedAt, site: site.site, checks: auditService.checks(site.site) }, { status: 429, headers: { "retry-after": String(Math.max(1, Math.ceil((Date.parse(out.nextAllowedAt) - clock()) / 1000))) } });
 			case "report": {
-				auditService.record(b.email.trim().toLowerCase(), site.site);
-				const { kind: _kind, ...body } = out;
-				return json(200, body);
+				const { kind: _kind, report, ...rest } = out;
+				return json(200, { ...firstResult(report), checks: auditService.checks(site.site), ...rest });
 			}
 		}
 	};
@@ -374,5 +408,5 @@ export const startServer = (opts: ServerOptions): { stop(): void; port: number; 
 	const idle = async () => {
 		while (pending.size > 0) await Promise.allSettled([...pending]);
 	};
-	return { stop: () => (clearInterval(purgeTimer), void server.stop(true)), port: server.port as number, idle };
+	return { stop: () => (clearInterval(purgeTimer), clearInterval(followUpTimer), void server.stop(true)), port: server.port as number, idle };
 };

@@ -24,6 +24,12 @@ export const checkLimits = (times: readonly number[], now: number, rules: readon
 	return { allowed: false, nextAllowedAt: last.at, limit: last.name };
 };
 
+// Checks left in the longest window, which is the week. Pure.
+export const checksLeft = (times: readonly number[], now: number, rules: readonly Rule[] = RULES): { left: number; max: number } => {
+	const week = rules.reduce((a, b) => (b.windowMs > a.windowMs ? b : a));
+	return { left: Math.max(0, week.max - times.filter((t) => now - t < week.windowMs).length), max: week.max };
+};
+
 export const DEFAULT_CACHE_MS = 15 * 60 * 1000;
 
 // Seconds from the environment. Never longer than the shortest limit window, so a retry after changes is always fresh.

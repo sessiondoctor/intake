@@ -33,6 +33,10 @@ sh deploy/release.sh --rollback --go --restart deploy@your-server /opt/sessiondo
 | ALLOWED_HOSTS | sessiondoctor.com | nginx passes the host without a port; the browser Origin is https://sessiondoctor.com, host part matches |
 | TRUST_PROXY | 1 | exactly one proxy hop; nginx overwrites X-Forwarded-For with the address it sees (deploy/nginx/sd-proxy.conf in the site repository) |
 | AUDIT_CACHE_SECONDS | unset (900) | Site Shaman cache lifetime in seconds; never longer than 3 hours. See docs/site-shaman-step2.md |
+| RESEND_API_KEY, EMAIL_FROM | the sign-in mail values | Site Shaman report emails; with one missing, mail is off and the page says so |
+| UNSUBSCRIBES_FILE | the owner app's unsubscribes.txt | read before every email; unreadable means nothing is sent, so the service user needs read access |
+| MAIL_DAILY_MAX | unset (60) | all Site Shaman emails in 24 hours; keep it below the limit of the mail plan |
+| MAIL_OUTBOX_DIR | absent | dry run: emails become text files; it wins over the key |
 | SCAN_ALLOW_LOOPBACK | absent | dogfood only; the unit also unsets it |
 Server code reads the client address from the last X-Forwarded-For entry when TRUST_PROXY=1 (server.ts, clientOf). With nginx overwriting the header there is one entry and it is the TCP peer. If the app were ever reachable without nginx (a firewall hole on port 3111), anyone could send a header and pick the rate-limit bucket. Keep 3111 bound to loopback.
 
