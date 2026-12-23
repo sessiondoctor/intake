@@ -56,7 +56,7 @@ Checks here before a release: bun test, bun x tsc --noEmit, bun audit (needs the
 Go-live runbook: deploy/PRODUCTION-RUNBOOK.md in the website repository.
 
 ## Rename to SessionDoctor (branch feature/rename-sessiondoctor)
-Product name: SessionDoctor, company Tranzium Inc. Website host sessiondoctor.com (interview at /interview/), future hosted API host mcp.sessiondoctor.com. Name lives in src/copy.ts PRODUCT_NAME; EARLY_ACCESS (first line of every export), consentText, and the page title use it.
+Product name: SessionDoctor, a service by Devan Penner-Woelk. Website host sessiondoctor.com (interview at /interview/), future hosted API host mcp.sessiondoctor.com. Name lives in src/copy.ts PRODUCT_NAME; EARLY_ACCESS (first line of every export), consentText, and the page title use it.
 Ops names: package sessiondoctor-intake, system user and group sessiondoctor-intake, /opt/sessiondoctor-intake, /var/lib/sessiondoctor-intake, /etc/sessiondoctor-intake, sessiondoctor-intake.service, nft table sessiondoctor_intake_egress, iptables chain SD_INTAKE_OUT. The service file was renamed with git mv.
 The git remote is git@github.com:sessiondoctor/intake.git (GitHub org sessiondoctor, repos doctor, intake, website). No old name survives.
 Scanner user agent is now SessionDoctorSiteScan/0.1 (sites that allow or block the previous token in robots.txt are not matched any more).
