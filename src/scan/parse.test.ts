@@ -259,14 +259,15 @@ describe("parser cost on hostile input", () => {
 describe("C5: hiding styles and parse cost", () => {
 	const MIB = 1024 * 1024;
 	const fit = (unit: string, size = MIB) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
-	// Best of three after a warm-up run: one slow run on a busy machine is noise, a slow parser is slow every time.
+	// Best of three after a warm-up run, in CPU time: waiting for a busy machine does not count, the work of a slow parser does.
 	const best = (html: string) => {
 		parsePage(html, "https://e.example/");
 		let fastest = Infinity;
 		for (let i = 0; i < 3; i++) {
-			const started = performance.now();
+			const started = process.cpuUsage();
 			parsePage(html, "https://e.example/");
-			fastest = Math.min(fastest, performance.now() - started);
+			const used = process.cpuUsage(started);
+			fastest = Math.min(fastest, (used.user + used.system) / 1000);
 		}
 		return fastest;
 	};
@@ -282,7 +283,7 @@ describe("C5: hiding styles and parse cost", () => {
 		expect(p.footerText).toBe("shown");
 	});
 
-	test("1 MiB worst cases for style and tiny tags each parse in well under 200 ms", () => {
+	describe("1 MiB worst cases for style and tiny tags each parse in well under 200 ms", () => {
 		const style = fit("height:0;", 990);
 		const worst: Record<string, string> = {
 			styleOn500: Array.from({ length: 500 }, () => `<p style="${style}">x</p>`).join(""),
@@ -296,10 +297,10 @@ describe("C5: hiding styles and parse cost", () => {
 			prices: "<p>" + fit("$1 ") + "</p>",
 			manyLinks: Array.from({ length: 600 }, (_, i) => `<a href="/p${i}">x</a>`).join("") + fit("<a href=/x>"),
 		};
-		for (const [name, html] of Object.entries(worst)) {
-			const ms = best(html);
-			expect([name, ms < 200]).toEqual([name, true]);
-		}
+		// One test for each case: together they can pass the 5 s test timeout on a busy machine.
+		test.each(Object.entries(worst))("%s", (_name, html) => {
+			expect(best(html)).toBeLessThan(200);
+		});
 	});
 });
 

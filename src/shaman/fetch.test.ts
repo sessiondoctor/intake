@@ -4,6 +4,7 @@ import type { LocalSite } from "../../test-support/site";
 import type { AuditReport } from "../audit";
 import { USER_AGENT } from "../scan";
 import { AUDIT_PATHS, ROBOTS_REFUSED, SHAMAN_AGENT, asFile, asPage, runAudit } from "./fetch";
+import type { RunResult } from "./fetch";
 import { normalizeSite } from "./site";
 import type { Site } from "./site";
 
@@ -91,7 +92,7 @@ describe("runAudit", () => {
 const robotsOnly = (robots: string) => ({ ...goodSite(), "/robots.txt": { body: robots, type: "text/plain" } });
 
 describe("robots.txt and the Site Shaman agent", () => {
-	const refused = { ok: false, error: ROBOTS_REFUSED };
+	const refused: RunResult = { ok: false, error: ROBOTS_REFUSED };
 	test("a site that blocks the scanner but allows Site Shaman is audited", async () => {
 		const s = start(robotsOnly("User-agent: SessionDoctorSiteScan\nDisallow: /\n\nUser-agent: SessionDoctorSiteShaman\nAllow: /\n"));
 		const r = await runAudit(siteOf(s), TAKEN, LOCAL);

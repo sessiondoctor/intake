@@ -157,4 +157,4 @@ Spec and plan: sessiondoctor-website docs/superpowers/specs/2026-12-23-shaman-fu
 - Someone who stopped and wants mail again: remove the line with their hash (sha256 of the lowercase address) from audit-stopped.jsonl and their code from the unsubscribe list, then restart.
 - Weekly counts: `bun run shaman:week [--data <dir>] [--days <n>]`.
 - Dry run on this PC: set SCAN_ALLOW_LOOPBACK=1, MAIL_OUTBOX_DIR=<folder> and UNSUBSCRIBES_FILE=<file in an existing folder>, then bun run start.
-- Tests: bun test --parallel=3 (14 known failures need Postgres).
+- Tests: bun test --parallel=3 (14 known failures need Postgres). The 200 ms parse test (src/scan/parse.test.ts) measures CPU time, so a busy PC does not fail it.

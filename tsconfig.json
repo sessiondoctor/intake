@@ -3,7 +3,7 @@
 		"target": "ES2022",
 		"module": "ESNext",
 		"moduleResolution": "bundler",
-		"lib": ["ES2022", "DOM", "DOM.Iterable"],
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
 		"types": ["vite/client", "bun"],
 		"jsx": "react-jsx",
 		"strict": true,
@@ -13,6 +13,6 @@
 		"allowImportingTsExtensions": true,
 		"noEmit": true
 	},
-	"include": ["src", "server.ts", "serve.ts", "server.test.ts", "vite.config.ts"],
+	"include": ["src", "server.ts", "serve.ts", "server.test.ts", "server.audit.test.ts", "server.funnel.test.ts", "server.review.test.ts", "scripts", "test-support", "vite.config.ts"],
 	"exclude": ["dist"]
 }

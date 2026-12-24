@@ -180,7 +180,7 @@ describe("withoutRules", () => {
 		const rules = compileRules({ price_pct: "15" });
 		const out = withoutRules(rules, ["price_change", "nothing_here"]);
 		expect(out.map((r) => r.id)).toEqual(rules.map((r) => r.id).filter((id) => id !== "price_change"));
-		expect(out[0]).toBe(rules.find((r) => r.id !== "price_change"));
+		expect(out[0]).toBe(rules.find((r) => r.id !== "price_change")!);
 		expect(rules.length).toBe(out.length + 1);
 	});
 

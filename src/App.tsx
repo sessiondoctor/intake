@@ -57,7 +57,7 @@ const Flow = () => {
 	const shown = useMemo(() => orderForGaps(pack.questions, pack.id, gaps), [pack, gaps]);
 	const missing = useMemo(() => missingGaps(pack.id, gaps), [pack, gaps]);
 	const [step, setStep] = useState(() => startStep(shown, pack.questions, Object.keys(saved.answers).length === 0 && saved.skipped.length === 0, saved.step));
-	const [skipped, setSkipped] = useState<string[]>(saved.skipped);
+	const [skipped, setSkipped] = useState<readonly string[]>(saved.skipped);
 	const [rules, setRules] = useState<Rule[]>([]);
 	const scanKey = `${key}-scan`;
 	const [scanState, setScanState] = useState<ScanState | null>(() => (pack.scan ? loadScan(scanKey) : null));
@@ -75,9 +75,9 @@ const Flow = () => {
 		[own, pack, session],
 	);
 
-	const persist = (a: Answers, s: number, sk: string[]) => writeStore(key, serializeSaved({ answers: a, step: s, skipped: sk }));
+	const persist = (a: Answers, s: number, sk: readonly string[]) => writeStore(key, serializeSaved({ answers: a, step: s, skipped: sk }));
 
-	const onAnswers = (a: Answers, s: number, sk: string[] = skipped) => {
+	const onAnswers = (a: Answers, s: number, sk: readonly string[] = skipped) => {
 		setAnswers(a);
 		setStep(s);
 		setSkipped(sk);

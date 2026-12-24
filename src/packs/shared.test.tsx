@@ -83,7 +83,8 @@ describe("rule changes", () => {
 	});
 
 	test("naming someone with no name keeps the rule and says so plainly", () => {
-		for (const a of [{ rule_changes: "named" }, { rule_changes: "named", rule_changes_name: "   " }]) {
+		const unnamed: Answers[] = [{ rule_changes: "named" }, { rule_changes: "named", rule_changes_name: "   " }];
+		for (const a of unnamed) {
 			const t = ruleOf(a, "rules_locked")!.text;
 			expect(t).toContain("gave no name, so only you may approve a change");
 			expect(t).not.toContain('"');
@@ -111,7 +112,8 @@ describe("handoff", () => {
 	});
 
 	test("a contact choice with no contact falls back to waiting and says so plainly", () => {
-		for (const a of [{ handoff: "contact" }, { handoff: "contact", handoff_contact: "  " }]) {
+		const unnamed: Answers[] = [{ handoff: "contact" }, { handoff: "contact", handoff_contact: "  " }];
+		for (const a of unnamed) {
 			const t = ruleOf(a, "handoff_plan")!.text;
 			expect(t).toContain("it must stop and wait for you, and do nothing more. You chose to be told through a contact but gave none");
 			expect(t).not.toContain('"');

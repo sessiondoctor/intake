@@ -9,7 +9,7 @@ type Props = {
 	answers: Answers;
 	skipped?: readonly string[];
 	step: number;
-	onChange: (a: Answers, step: number, skipped: string[]) => void;
+	onChange: (a: Answers, step: number, skipped: readonly string[]) => void;
 	onDone: () => void;
 	onExit: () => void;
 };

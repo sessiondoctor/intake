@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { EARLY_ACCESS } from "../copy";
 import { toMarkdown } from "../logic/export";
 import { NOT_ENFORCED, countStatuses, setStatus } from "../logic/rules";
+import type { Answers } from "../logic/types";
 import { software } from "./software";
 
 const { compileRules, buildProfile, questions } = software;
@@ -53,7 +54,8 @@ describe("software questions", () => {
 
 describe("software rules", () => {
 	test("production deploys, silent waiting, report back, answer next, and escalation are always asked for", () => {
-		for (const a of [{}, { never_destructive: "no", never_secrets_ci: "no", never_customer_message: "ok", never_post_public: "ok", never_shared_state: "no" }]) {
+		const cases: Answers[] = [{}, { never_destructive: "no", never_secrets_ci: "no", never_customer_message: "ok", never_post_public: "ok", never_shared_state: "no" }];
+		for (const a of cases) {
 			const rules = compileRules(a);
 			expect(find(rules, "prod_deploy")!.text).toBe("Deploys to production always need your approval.");
 			expect(find(rules, "no_silent_wait")!.text).toContain("never waits silently");
@@ -168,7 +170,8 @@ describe("software brand and javascript rules", () => {
 	});
 
 	test("separate_javascript is always offered, carries the wording, and says it is not enforced", () => {
-		for (const a of [{}, { never_brand: "no" }]) {
+		const cases: Answers[] = [{}, { never_brand: "no" }];
+		for (const a of cases) {
 			const r = find(compileRules(a), "separate_javascript")!;
 			expect(r.text).toBe("Keep JavaScript in separate files. Never put script inside a page or an inline handler.");
 			expect(r.note).toBe(NOT_ENFORCED);

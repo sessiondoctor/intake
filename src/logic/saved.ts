@@ -1,7 +1,7 @@
 import type { Answers, Question } from "./types";
 import { isRequired, settleStep } from "./visibility";
 
-export type Saved = { answers: Answers; step: number; skipped: string[] };
+export type Saved = { answers: Answers; step: number; skipped: readonly string[] };
 
 const empty = (): Saved => ({ answers: {}, step: 0, skipped: [] });
 
